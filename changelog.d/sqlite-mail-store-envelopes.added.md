@@ -7,6 +7,7 @@
   again when it cannot be opened or was written by a newer schema. Nothing
   in the apps selects the new storage yet; the four `EnvelopeCache` test
   suites run against both. The feed store's change broadcaster moves to
-  `Persistence/ChangeBroadcast.swift` as a generic type, and the unused
-  `EnvelopeCache.replace` is deleted. PR 2.1 of
+  `Persistence/ChangeBroadcast.swift` as a generic type that
+  `EnvelopeCache` now shares, and the unused `EnvelopeCache.replace` is
+  deleted. PR 2.1 of
   `docs/1.x/post-wave-3/sqlite-mail-store.md`.

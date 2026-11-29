@@ -120,7 +120,8 @@ public actor EnvelopeCache {
     }
 
     private let storage: any EnvelopeStorage
-    private var changeContinuations: [UUID: AsyncStream<ChangeEvent>.Continuation] = [:]
+    /// Announces each write on `changes()`.
+    private let changeBroadcast = ChangeBroadcast<ChangeEvent>()
 
     /// A cache over one JSON file per folder in `directory`.
     public init(directory: URL, fileManager: FileManager = .default) throws {
@@ -133,41 +134,20 @@ public actor EnvelopeCache {
         storage = SQLiteEnvelopeStorage(store: store)
     }
 
-    deinit {
-        // Finish outstanding streams so a consumer's `for await` loop ends
-        // with the cache (sign-out releases the per-session client) instead
-        // of suspending forever and retaining its task's captures.
-        for continuation in changeContinuations.values {
-            continuation.finish()
-        }
-    }
-
     /// Async stream of every subsequent cache mutation. Multiple observers
-    /// are supported; each stream ends when the cache is deallocated.
+    /// are supported; each stream ends when the cache is deallocated, which
+    /// releases the broadcast that finishes them.
     public func changes() -> AsyncStream<ChangeEvent> {
-        AsyncStream { continuation in
-            let id = UUID()
-            changeContinuations[id] = continuation
-            continuation.onTermination = { [weak self] _ in
-                guard let self else { return }
-                Task { await self.removeContinuation(id: id) }
-            }
-        }
-    }
-
-    private func removeContinuation(id: UUID) {
-        changeContinuations.removeValue(forKey: id)
+        changeBroadcast.stream()
     }
 
     /// Test hook: whether any change-stream observer is registered. Events
     /// are not replayed to late subscribers, so tests that bind a consumer
     /// in a background task wait on this before mutating.
-    var hasChangeObservers: Bool { !changeContinuations.isEmpty }
+    var hasChangeObservers: Bool { changeBroadcast.hasObservers }
 
     private func emit(_ event: ChangeEvent) {
-        for continuation in changeContinuations.values {
-            continuation.yield(event)
-        }
+        changeBroadcast.emit(event)
     }
 
     public func snapshot(for folder: String) -> Snapshot? {
