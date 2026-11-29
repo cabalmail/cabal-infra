@@ -41,12 +41,11 @@ final class AsyncStreamTerminationCaptureScanTests: XCTestCase {
     /// up here rather than being silently exempt from the offender check.
     private static let expected: [String: SelfCapture] = [
         "Auth/SessionInvalidationMonitor.swift": .weakHandler,
-        "Cache/EnvelopeCache.swift": .weakHandler,
         "IMAP/ApiBackedImapClient.swift": .noSelf,
         "IMAP/MailboxWatcher.swift": .weakHandler,
         "Logging/DebugLogStore.swift": .weakHandler,
         "Outbox/Outbox.swift": .weakHandler,
-        "RSS/RssStore.swift": .weakHandler,
+        "Persistence/ChangeBroadcast.swift": .weakHandler,
         "Reachability.swift": .weakHandler,
     ]
 

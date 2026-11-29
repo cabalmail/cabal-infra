@@ -9,8 +9,11 @@ import Foundation
 /// 3. If `UIDVALIDITY` differs, invalidate the whole cache — the server
 ///    renumbered the folder and existing UIDs are meaningless.
 ///
-/// Persisted as per-folder JSON blobs in the application support directory
-/// so eviction is as cheap as unlinking the folder's file.
+/// What it keeps the folders in is an `EnvelopeStorage`: per-folder JSON
+/// files in the cache directory, which is what ships, or `mail.sqlite`
+/// through a `MailStore`, which nothing in production selects yet. The
+/// cache itself owns the API and the change stream, so both storages are
+/// read, written and announced the same way.
 public actor EnvelopeCache {
     public struct Snapshot: Sendable, Codable {
         public let uidValidity: UInt32
@@ -116,67 +119,45 @@ public actor EnvelopeCache {
         case cleared
     }
 
-    private let directory: URL
-    private let fileManager: FileManager
-    private var changeContinuations: [UUID: AsyncStream<ChangeEvent>.Continuation] = [:]
-    /// Set by `close()`: nothing is written from then on.
-    private var isClosed = false
+    private let storage: any EnvelopeStorage
+    /// Announces each write on `changes()`.
+    private let changeBroadcast = ChangeBroadcast<ChangeEvent>()
 
+    /// A cache over one JSON file per folder in `directory`.
     public init(directory: URL, fileManager: FileManager = .default) throws {
-        self.directory = directory
-        self.fileManager = fileManager
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        Self.removeLegacySnapshots(in: directory, using: fileManager)
+        storage = try JSONEnvelopeStorage(directory: directory, fileManager: fileManager)
     }
 
-    deinit {
-        // Finish outstanding streams so a consumer's `for await` loop ends
-        // with the cache (sign-out releases the per-session client) instead
-        // of suspending forever and retaining its task's captures.
-        for continuation in changeContinuations.values {
-            continuation.finish()
-        }
+    /// A cache over the `envelopes`, `folders` and `windows` tables of
+    /// `store`'s `mail.sqlite`.
+    init(store: MailStore) {
+        storage = SQLiteEnvelopeStorage(store: store)
     }
 
     /// Async stream of every subsequent cache mutation. Multiple observers
-    /// are supported; each stream ends when the cache is deallocated.
+    /// are supported; each stream ends when the cache is deallocated, which
+    /// releases the broadcast that finishes them.
     public func changes() -> AsyncStream<ChangeEvent> {
-        AsyncStream { continuation in
-            let id = UUID()
-            changeContinuations[id] = continuation
-            continuation.onTermination = { [weak self] _ in
-                guard let self else { return }
-                Task { await self.removeContinuation(id: id) }
-            }
-        }
-    }
-
-    private func removeContinuation(id: UUID) {
-        changeContinuations.removeValue(forKey: id)
+        changeBroadcast.stream()
     }
 
     /// Test hook: whether any change-stream observer is registered. Events
     /// are not replayed to late subscribers, so tests that bind a consumer
     /// in a background task wait on this before mutating.
-    var hasChangeObservers: Bool { !changeContinuations.isEmpty }
+    var hasChangeObservers: Bool { changeBroadcast.hasObservers }
 
     private func emit(_ event: ChangeEvent) {
-        for continuation in changeContinuations.values {
-            continuation.yield(event)
-        }
+        changeBroadcast.emit(event)
     }
 
     public func snapshot(for folder: String) -> Snapshot? {
-        let url = fileURL(for: folder)
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(Snapshot.self, from: data)
+        storage.snapshot(for: folder)
     }
 
     public func store(_ snapshot: Snapshot, for folder: String) throws {
-        try write(snapshot, for: folder)
+        try storage.store(snapshot, for: folder)
         // A whole-snapshot write has no delta to report; treat every entry
-        // as upserted. `merge` / `replace` / `remove` use `write` directly
-        // and emit the precise delta instead.
+        // as upserted. `merge` and `remove` emit the precise delta instead.
         emit(.upserted(envelopes: Array(snapshot.envelopes.values), folder: folder))
     }
 
@@ -186,33 +167,23 @@ public actor EnvelopeCache {
     /// session's cache opens. Returning from here means no write is under
     /// way either: the cache is an actor and its writes do not suspend.
     func close() {
-        isClosed = true
-    }
-
-    private func write(_ snapshot: Snapshot, for folder: String) throws {
-        guard !isClosed else { throw MailStoreError.closed }
-        let url = fileURL(for: folder)
-        let data = try JSONEncoder().encode(snapshot)
-        try data.write(to: url, options: .atomic)
+        storage.close()
     }
 
     public func invalidate(folder: String) throws {
-        let url = fileURL(for: folder)
-        try? fileManager.removeItem(at: url)
+        storage.invalidate(folder: folder)
         emit(.invalidated(folder: folder))
     }
 
     /// Drops every folder snapshot. Called on sign-out so the next account
     /// to sign in on this device can't read the previous user's envelopes
-    /// from disk. The directory is recreated empty so the actor stays usable
-    /// (the cache lives in a shared, non-user-scoped path). Throws when the
+    /// from disk. The storage is left empty and usable. Throws when the
     /// snapshots could not be removed, after doing the rest, so the wipe
     /// can report that they are still on disk.
     public func clearAll() throws {
         // A closed cache's directory belongs to whoever closed it.
-        guard !isClosed else { return }
-        let failure = WipeReport.remove(directory, using: fileManager)
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard !storage.isClosed else { return }
+        let failure = try storage.clearAll()
         emit(.cleared)
         if let failure { throw failure }
     }
@@ -239,31 +210,8 @@ public actor EnvelopeCache {
         window: WindowRecord? = nil,
         into folder: String
     ) throws {
-        let existing = snapshot(for: folder)
-        var merged: [UInt32: Envelope]
-        let uidValidityChanged: Bool
-        if let existing, existing.uidValidity == uidValidity {
-            merged = existing.envelopes
-            uidValidityChanged = false
-        } else {
-            merged = [:]
-            uidValidityChanged = existing != nil
-        }
-        for envelope in envelopes {
-            merged[envelope.uid] = envelope
-        }
-        // The caller's record, or the saved one it says nothing about. A
-        // renumbered folder keeps neither: the rows it named are gone with
-        // the UIDs they were read at.
-        let record = window ?? (uidValidityChanged ? nil : existing?.window)
-        try write(
-            Snapshot(
-                uidValidity: uidValidity,
-                uidNext: uidNext,
-                envelopes: merged,
-                window: record.flatMap { $0.vouches(for: merged.keys) ? $0 : nil }
-            ),
-            for: folder
+        let uidValidityChanged = try storage.merge(
+            envelopes: envelopes, uidValidity: uidValidity, uidNext: uidNext, window: window, into: folder
         )
         if uidValidityChanged { emit(.invalidated(folder: folder)) }
         if !envelopes.isEmpty { emit(.upserted(envelopes: envelopes, folder: folder)) }
@@ -274,26 +222,8 @@ public actor EnvelopeCache {
     /// rather than losing it until it is next opened online (#1850). Reports
     /// only the envelopes it changed. No-op when the folder has no snapshot.
     public func markAllSeen(folder: String) throws {
-        guard let existing = snapshot(for: folder) else { return }
-        var envelopes = existing.envelopes
-        var changed: [Envelope] = []
-        for (uid, envelope) in envelopes where !envelope.flags.contains(.seen) {
-            let seen = envelope.withFlags(envelope.flags.union([.seen]))
-            envelopes[uid] = seen
-            changed.append(seen)
-        }
+        let changed = try storage.markAllSeen(folder: folder)
         guard !changed.isEmpty else { return }
-        try write(
-            Snapshot(
-                uidValidity: existing.uidValidity,
-                uidNext: existing.uidNext,
-                envelopes: envelopes,
-                // The rows are the same rows, with a flag changed, so the
-                // window record still vouches for them.
-                window: existing.window
-            ),
-            for: folder
-        )
         emit(.upserted(envelopes: changed, folder: folder))
     }
 
@@ -305,108 +235,7 @@ public actor EnvelopeCache {
     ///
     /// No-op when the folder has no snapshot yet or the UIDs aren't in it.
     public func remove(uids: [UInt32], folder: String) throws {
-        guard !uids.isEmpty, let existing = snapshot(for: folder) else { return }
-        var envelopes = existing.envelopes
-        var removed: Set<UInt32> = []
-        for uid in uids where envelopes.removeValue(forKey: uid) != nil {
-            removed.insert(uid)
-        }
-        guard !removed.isEmpty else { return }
-        try write(
-            Snapshot(
-                uidValidity: existing.uidValidity,
-                uidNext: existing.uidNext,
-                envelopes: envelopes,
-                // The rows left the folder, so the record's own count moves
-                // with them and it goes on vouching for the rest.
-                window: existing.window?.removing(removed)
-            ),
-            for: folder
-        )
+        guard !uids.isEmpty, try storage.remove(uids: uids, folder: folder) else { return }
         emit(.removed(uids: uids, folder: folder))
-    }
-
-    /// Writes a fresh snapshot that merges `envelopes` into the existing
-    /// cache, but with a critical difference from `merge(...)`: any UID
-    /// inside `keepingRange` that the server *didn't* return is dropped.
-    ///
-    /// Semantics:
-    ///
-    /// - UIDs outside `keepingRange` are retained (those represent older
-    ///   pages the caller didn't refetch).
-    /// - UIDs inside `keepingRange` are kept only if the server returned
-    ///   them in `envelopes`.
-    /// - A `nil` `keepingRange` replaces the full folder — any cached UID
-    ///   missing from `envelopes` is dropped.
-    ///
-    /// This is the path `MessageListViewModel.refresh` uses so a move /
-    /// expunge that happened on another client (webmail, another device,
-    /// or this client before a crash) prunes stale rows on pull-to-refresh.
-    public func replace(
-        envelopes: [Envelope],
-        uidValidity: UInt32,
-        uidNext: UInt32,
-        keepingRange: ClosedRange<UInt32>?,
-        into folder: String
-    ) throws {
-        let existing = snapshot(for: folder)
-        var merged: [UInt32: Envelope]
-        let uidValidityChanged: Bool
-        if let existing, existing.uidValidity == uidValidity {
-            merged = existing.envelopes
-            uidValidityChanged = false
-        } else {
-            merged = [:]
-            uidValidityChanged = existing != nil
-        }
-        let before = Set(merged.keys)
-        if let keepingRange {
-            // Drop cached UIDs inside the refresh window that the server
-            // didn't return. Outside-window entries (older pages) stay.
-            merged = merged.filter { uid, _ in
-                if keepingRange.contains(uid) {
-                    return envelopes.contains { $0.uid == uid }
-                }
-                return true
-            }
-        } else {
-            merged = [:]
-        }
-        for envelope in envelopes {
-            merged[envelope.uid] = envelope
-        }
-        let dropped = before.subtracting(merged.keys).sorted()
-        try write(
-            Snapshot(uidValidity: uidValidity, uidNext: uidNext, envelopes: merged),
-            for: folder
-        )
-        if uidValidityChanged { emit(.invalidated(folder: folder)) }
-        if !dropped.isEmpty { emit(.removed(uids: dropped, folder: folder)) }
-        if !envelopes.isEmpty { emit(.upserted(envelopes: envelopes, folder: folder)) }
-    }
-
-    private static let fileSuffix = ".envelopes.json"
-
-    private func fileURL(for folder: String) -> URL {
-        // One path component per folder, and a different one for every
-        // distinct folder: the old collapse of `/` and `.` into `_` gave
-        // `a/b` and `a_b` the same file (#1871, `FolderCacheName`).
-        directory.appendingPathComponent(
-            FolderCacheName.component(for: folder) + Self.fileSuffix
-        )
-    }
-
-    /// Drops snapshots written under the pre-#1871 names, once, at open.
-    ///
-    /// They cannot be renamed: the old name does not say which folder wrote
-    /// it, which is the defect. A snapshot is rebuilt from the server on the
-    /// next online visit, so dropping is the whole migration.
-    private static func removeLegacySnapshots(in directory: URL, using fileManager: FileManager) {
-        let names = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
-        for name in names where name.hasSuffix(fileSuffix) {
-            let base = String(name.dropLast(fileSuffix.count))
-            guard !FolderCacheName.isCurrent(base: base) else { continue }
-            try? fileManager.removeItem(at: directory.appendingPathComponent(name))
-        }
     }
 }

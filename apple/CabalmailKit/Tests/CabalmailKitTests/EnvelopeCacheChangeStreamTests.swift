@@ -4,8 +4,8 @@ import XCTest
 /// Covers the `changes()` stream added for the Spotlight indexer: every
 /// cache mutation must emit the right delta, in order, because the index
 /// mirrors the mailbox exclusively through this stream.
-final class EnvelopeCacheChangeStreamTests: XCTestCase {
-    private var tempDir: URL!
+class EnvelopeCacheChangeStreamTests: XCTestCase {
+    private(set) var tempDir: URL!
     private var cache: EnvelopeCache!
 
     /// Collects events from one `changes()` subscription. An actor-free
@@ -22,7 +22,7 @@ final class EnvelopeCacheChangeStreamTests: XCTestCase {
     override func setUp() async throws {
         tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("cabalmail-envelope-events-\(UUID().uuidString)")
-        cache = try EnvelopeCache(directory: tempDir)
+        cache = try makeCache()
         log = EventLog()
         let cache = cache!
         let log = log!
@@ -33,6 +33,13 @@ final class EnvelopeCacheChangeStreamTests: XCTestCase {
         }
         // Events aren't replayed to late subscribers; wait for registration.
         try await waitUntil { await cache.hasChangeObservers }
+    }
+
+    /// The cache under test. The suite runs once over the JSON files, which
+    /// is what ships, and once over `mail.sqlite`
+    /// (`EnvelopeCacheSQLiteStorageTests.swift`), with the same expectations.
+    func makeCache() throws -> EnvelopeCache {
+        try EnvelopeCache(directory: tempDir)
     }
 
     override func tearDown() async throws {
@@ -105,26 +112,6 @@ final class EnvelopeCacheChangeStreamTests: XCTestCase {
         try await Task.sleep(nanoseconds: 50_000_000)
         let events = await log.events
         XCTAssertTrue(events.isEmpty)
-    }
-
-    func testReplaceEmitsRemovedForPrunedWindowUIDs() async throws {
-        try await cache.merge(
-            envelopes: (1...5).map { envelope(uid: $0) },
-            uidValidity: 100, uidNext: 6, into: "INBOX"
-        )
-        try await cache.replace(
-            envelopes: [envelope(uid: 4)],
-            uidValidity: 100, uidNext: 6, keepingRange: 3...5, into: "INBOX"
-        )
-        let events = try await waitForEvents(count: 3)
-        guard case .removed(let uids, _) = events[1] else {
-            return XCTFail("expected removed, got \(events)")
-        }
-        XCTAssertEqual(uids, [3, 5])
-        guard case .upserted(let envelopes, _) = events[2] else {
-            return XCTFail("expected upserted, got \(events)")
-        }
-        XCTAssertEqual(envelopes.map(\.uid), [4])
     }
 
     func testInvalidateAndClearAllEmit() async throws {

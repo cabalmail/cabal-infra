@@ -6,14 +6,21 @@ import XCTest
 /// that wrote it could (#1836). The cache's part of that is the pairing
 /// guarantee -- a stored record always vouches for rows that are still
 /// stored with it, whatever else has written the snapshot since.
-final class EnvelopeCacheWindowRecordTests: XCTestCase {
-    private var tempDir: URL!
+class EnvelopeCacheWindowRecordTests: XCTestCase {
+    private(set) var tempDir: URL!
     private var cache: EnvelopeCache!
 
     override func setUp() async throws {
         tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("cabalmail-window-record-\(UUID().uuidString)")
-        cache = try EnvelopeCache(directory: tempDir)
+        cache = try makeCache()
+    }
+
+    /// The cache under test. The suite runs once over the JSON files, which
+    /// is what ships, and once over `mail.sqlite`
+    /// (`EnvelopeCacheSQLiteStorageTests.swift`), with the same expectations.
+    func makeCache() throws -> EnvelopeCache {
+        try EnvelopeCache(directory: tempDir)
     }
 
     override func tearDown() async throws {
@@ -157,7 +164,7 @@ final class EnvelopeCacheWindowRecordTests: XCTestCase {
             window: record(total: 600, uids: [1], sort: subjectAscending), into: "INBOX"
         )
 
-        let reopened = try EnvelopeCache(directory: tempDir)
+        let reopened = try makeCache()
         let stored = await savedRecord(from: reopened)
         let saved = try XCTUnwrap(stored)
         XCTAssertEqual(saved.sort, subjectAscending,
@@ -166,6 +173,36 @@ final class EnvelopeCacheWindowRecordTests: XCTestCase {
         try await reopened.clearAll()
         let afterSignOut = await reopened.snapshot(for: "INBOX")
         XCTAssertNil(afterSignOut, "sign-out takes the record with the rows")
+    }
+}
+
+/// The JSON files' own compatibility: a file in a shape an earlier build
+/// wrote. It reads the file by name, so it is the JSON storage's alone.
+final class EnvelopeCacheLegacySnapshotTests: XCTestCase {
+    private var tempDir: URL!
+    private var cache: EnvelopeCache!
+
+    override func setUp() async throws {
+        tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cabalmail-window-record-\(UUID().uuidString)")
+        cache = try EnvelopeCache(directory: tempDir)
+    }
+
+    override func tearDown() async throws {
+        cache = nil
+        try? FileManager.default.removeItem(at: tempDir)
+    }
+
+    private func envelope(_ uid: UInt32) -> Envelope {
+        Envelope(uid: uid, subject: "Message \(uid)")
+    }
+
+    private func savedRecord() async -> EnvelopeCache.WindowRecord? {
+        await cache.snapshot(for: "INBOX")?.window
+    }
+
+    private func savedUIDs() async -> Set<UInt32>? {
+        await cache.snapshot(for: "INBOX").map { Set($0.envelopes.keys) }
     }
 
     /// A snapshot written before the record existed decodes, with none.
