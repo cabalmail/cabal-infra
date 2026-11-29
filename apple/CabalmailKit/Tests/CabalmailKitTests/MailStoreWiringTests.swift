@@ -47,6 +47,28 @@ final class MailStoreWiringTests: AccountDirectoryTestCase {
         XCTAssertEqual(seen, [1])
     }
 
+    /// Emptying in place is not closing: the file goes, and every client of
+    /// the account carries on in a new one.
+    func testAClearInPlaceLeavesTheStoreWorkingForEveryClient() async throws {
+        let alice = try account("cabalmail.example", "alice")
+        let home = AccountDirectory.url(for: alice, in: root)
+        let first = try makeClient(alice)
+        let second = try makeClient(alice)
+        try await seedMail(in: first, uid: 1)
+
+        await first.clearLocalData()
+
+        XCTAssertFalse(exists(MailStore.fileURL(in: home)), "deleted, not only emptied")
+        let emptied = await second.envelopeCache.snapshot(for: "INBOX")
+        XCTAssertNil(emptied)
+        try await seedMail(in: second, uid: 2)
+        let fromFirst = await savedUIDs(in: first)
+        let fromSecond = await savedUIDs(in: second)
+        XCTAssertEqual(fromFirst, [2])
+        XCTAssertEqual(fromSecond, [2])
+        XCTAssertTrue(exists(MailStore.fileURL(in: home)))
+    }
+
     /// One file, one connection: the last client to go closes it, and a
     /// client made straight after opens a working one over the same rows.
     func testTheLastClientToGoClosesTheFileAndTheNextOpensAWorkingOne() async throws {

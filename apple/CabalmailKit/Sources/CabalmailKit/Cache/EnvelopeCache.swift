@@ -130,9 +130,10 @@ public actor EnvelopeCache {
     /// A cache with a `mail.sqlite` of its own in `directory`, which also
     /// imports the snapshot files an older build left there. The apps'
     /// caches share their account's store instead (`init(store:importingFrom:)`,
-    /// `MailStores`). `fileManager` is what deletes those files.
+    /// `MailStores`). `fileManager` is what deletes those files, and
+    /// `mail.sqlite` when the cache is emptied.
     public init(directory: URL, fileManager: FileManager = .default) throws {
-        let store = try MailStore(directory: directory)
+        let store = try MailStore(directory: directory, fileManager: fileManager)
         ownStore = store
         storage = SQLiteEnvelopeStorage(
             store: store, pending: PendingSnapshotFiles(directory: directory, fileManager: fileManager)

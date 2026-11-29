@@ -160,23 +160,31 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
 
     /// Deletes the file and the snapshot files still waiting, which would
     /// otherwise bring their folders back. The next use starts a new file,
-    /// so the storage stays usable. A file that cannot be deleted has its
-    /// tables emptied instead.
+    /// so the storage stays usable.
+    ///
+    /// A file that cannot be deleted has its tables emptied and is then
+    /// rebuilt and its log cut to nothing, so the rows do not stay in its
+    /// free pages. That is still answered as a failure, for the cache to
+    /// report: the file is on disk. So is a snapshot file left behind.
     func clearAll() throws -> Error? {
         var failure: Error?
         if let undeleted = try store.reset() {
-            CabalmailLog.warn("MailStore", "\(MailStore.fileName) could not be deleted, so it is emptied: \(undeleted)")
+            failure = undeleted
             do {
-                try write { database in
-                    try database.exec("DELETE FROM envelopes; DELETE FROM windows; DELETE FROM folders;")
+                try store.withDatabase { database in
+                    try database.transaction {
+                        try database.exec("DELETE FROM envelopes; DELETE FROM windows; DELETE FROM folders;")
+                    }
+                    // Neither runs inside a transaction.
+                    try database.exec("VACUUM")
+                    try database.exec("PRAGMA wal_checkpoint(TRUNCATE)")
                 }
             } catch {
-                // What could not be done is the removal, which the cache
-                // reports once it has announced.
-                failure = error
+                CabalmailLog.warn("MailStore", "\(MailStore.fileName) could be neither deleted nor emptied: \(error)")
             }
         }
-        return failure ?? pending.removeAll()
+        let left = pending.removeAll()
+        return failure ?? left
     }
 
     private func write<Output>(_ body: (SQLiteDatabase) throws -> Output) throws -> Output {

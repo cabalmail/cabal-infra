@@ -46,6 +46,8 @@ final class MailStore: @unchecked Sendable {
     private let migrator: SchemaMigrator
     private let retryInterval: TimeInterval
     private let busyTimeoutMilliseconds: Int32
+    /// What deletes the file for `reset()`.
+    private let fileManager: FileManager
     private let lock = NSLock()
 
     private enum State {
@@ -72,20 +74,22 @@ final class MailStore: @unchecked Sendable {
 
     /// The store of the file in `directory`, which is created if need be.
     /// The file itself is not opened or created until the first
-    /// `withDatabase`. `migrator`, `retryInterval` and
-    /// `busyTimeoutMilliseconds` are this build's unless a test passes
-    /// others.
+    /// `withDatabase`. `migrator`, `retryInterval`,
+    /// `busyTimeoutMilliseconds` and `fileManager` are this build's unless
+    /// a test passes others.
     init(
         directory: URL,
         migrator: SchemaMigrator = MailStore.migrator,
         retryInterval: TimeInterval = MailStore.defaultRetryInterval,
-        busyTimeoutMilliseconds: Int32 = SQLiteDatabase.defaultBusyTimeoutMilliseconds
+        busyTimeoutMilliseconds: Int32 = SQLiteDatabase.defaultBusyTimeoutMilliseconds,
+        fileManager: FileManager = .default
     ) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         self.directory = directory
         self.migrator = migrator
         self.retryInterval = retryInterval
         self.busyTimeoutMilliseconds = busyTimeoutMilliseconds
+        self.fileManager = fileManager
     }
 
     /// Runs `body` on the connection, with nothing else using it meanwhile,
@@ -131,7 +135,7 @@ final class MailStore: @unchecked Sendable {
             state = .unopened
             lastFailure = nil
             do {
-                try Self.drop(in: directory)
+                try Self.drop(in: directory, using: fileManager)
                 return nil
             } catch {
                 return error
@@ -263,10 +267,10 @@ final class MailStore: @unchecked Sendable {
     /// Deletes the file, its write-ahead log and shared-memory files, and
     /// the damage marker. A side file left behind would be read as the next
     /// file's.
-    static func drop(in directory: URL) throws {
+    static func drop(in directory: URL, using fileManager: FileManager = .default) throws {
         let file = fileURL(in: directory)
         for suffix in ["", "-wal", "-shm", ".damaged"] {
-            if let failure = WipeReport.remove(URL(fileURLWithPath: file.path + suffix), using: .default) {
+            if let failure = WipeReport.remove(URL(fileURLWithPath: file.path + suffix), using: fileManager) {
                 throw failure
             }
         }
