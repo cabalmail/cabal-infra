@@ -54,6 +54,11 @@ enum RequestReplayPolicy {
         // same end state. Not /confirm_user or /delete_user: their second
         // copy answers an error for the work the first did.
         "enable_user", "disable_user", "set_user_domain_access",
+        // Agent access. Setting the switch or an agent's name and level to
+        // the values they already hold. Not /revoke_agent, whose second copy
+        // would also cut off an OAuth agent that signed in again in between,
+        // or /new_agent_grant, whose second copy mints a token nobody sees.
+        "set_agent_access", "update_agent",
         // Settings and push.
         "set_preferences", "set_nav_state",
         "push_register", "push_deregister", "push_envelope",
