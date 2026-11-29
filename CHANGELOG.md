@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.66.0] - 2026-11-29
+
+### Added
+- Apple: **Search covers feeds as well as mail.** Search has an All,
+  Mail and Feeds control at the top of its results, on every layout. A
+  search opens on the medium in front: Mail from a folder, Feeds from a
+  feed list, and All from anywhere else, the Flagged view included. All
+  shows a section for each medium with its count and its first five
+  matches, and a Show all row that moves the control to that medium;
+  Mail is the results list as it was, and Feeds lists every matching
+  article, newest first. Feed results come from the articles downloaded
+  to the device, in every subscribed feed, and the list says so. Unread,
+  the flag, Since and Before narrow both; with From, To, Subject, Has
+  attachment or This folder only set, feeds are not searched and the
+  Feeds section says why. A result opens in its own reader, and an open
+  article survives a change of layout as an open message does.
+
+### Fixed
+- Apple: **A message read in the Flagged view no longer reopens in its
+  folder.** A message opened from the Flagged view on a closed iPhone Duo,
+  or in a narrowed iPad window, and carried across the Duo opening or the
+  window widening, was also left waiting for its own folder's list. It
+  opened there once the view was left: after a pick of that folder in the
+  sidebar, or after going back to the folder list and opening the Duo
+  again. A window restored on the view with a message open had the same
+  message waiting beneath it. The folder a window lands on beneath the
+  view now has none of the view's messages scheduled for it (#2577).
+
 ## [1.65.0] - 2026-11-28
 
 ### Changed
