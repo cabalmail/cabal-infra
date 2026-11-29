@@ -95,6 +95,8 @@ import com.cabalmail.android.ui.mail.MessageDetailScreen
 import com.cabalmail.android.ui.mail.MessageDetailViewModel
 import com.cabalmail.android.ui.mail.MessageListScreen
 import com.cabalmail.android.ui.mail.MessageListViewModel
+import com.cabalmail.android.ui.mail.SearchMedium
+import com.cabalmail.android.ui.mail.SearchRoutes
 import com.cabalmail.android.ui.mail.SearchScreen
 import com.cabalmail.android.ui.mail.SearchViewModel
 import com.cabalmail.android.ui.mail.disposeAdvanceTarget
@@ -137,19 +139,20 @@ enum class TopLevel(
 /**
  * Routes that belong to the Mail tab even though they are nested. The
  * Flagged view is one when it was opened from the folder list; opened from
- * the feed tree it is one of [FEED_ROUTES].
+ * the feed tree it is one of [FEED_ROUTES]. Search is the same: one screen
+ * behind a route on each side.
  */
 private val MAIL_ROUTES =
     setOf(
         "folders",
         "messages/{folder}?uid={uid}",
-        "search?folder={folder}",
+        SearchRoutes.FROM_MAIL,
         "message/{folder}/{uid}",
         FlaggedRoutes.FROM_MAIL,
     )
 
 /** Routes that belong to the Feeds tab. */
-private val FEED_ROUTES = FeedRoutes.ALL + FlaggedRoutes.FROM_FEEDS
+private val FEED_ROUTES = FeedRoutes.ALL + FlaggedRoutes.FROM_FEEDS + SearchRoutes.FROM_FEEDS
 
 /**
  * Navigation shell: the suite (bar / rail), the graph, and the app-wide
@@ -474,7 +477,7 @@ private fun MailNavGraph(
                 onOpenFolder = { folder ->
                     navController.navigate("messages/${Uri.encode(folder)}")
                 },
-                onOpenSearch = { navController.navigate("search") },
+                onOpenSearch = { navController.navigate(SearchRoutes.fromMail(null, SearchMedium.MAIL)) },
                 onEmptyTrash = viewModel::emptyTrash,
                 onMarkAllRead = viewModel::markAllRead,
                 onCompose = composeNew,
@@ -539,7 +542,7 @@ private fun MailNavGraph(
                     onOpenMessage = { envelope ->
                         navController.navigate("message/${Uri.encode(folder)}/${envelope.id}")
                     },
-                    onOpenSearch = { navController.navigate("search?folder=${Uri.encode(folder)}") },
+                    onOpenSearch = { navController.navigate(SearchRoutes.fromMail(folder, SearchMedium.MAIL)) },
                     onBack = { navController.popBackStack() },
                     onCompose = composeNew,
                     folderMenu = folderMenu,
@@ -557,7 +560,7 @@ private fun MailNavGraph(
                     listViewModel = viewModel,
                     listState = state,
                     initialUid = initialUid,
-                    onOpenSearch = { navController.navigate("search?folder=${Uri.encode(folder)}") },
+                    onOpenSearch = { navController.navigate(SearchRoutes.fromMail(folder, SearchMedium.MAIL)) },
                     onBack = { navController.popBackStack() },
                     onCompose = composeNew,
                     openCompose = openCompose,
@@ -587,8 +590,10 @@ private fun MailNavGraph(
             }
         }
 
+        // Search from Mail's doors; the feed lists' door is in the feeds
+        // graph. One screen behind both.
         composable(
-            route = "search?folder={folder}",
+            route = SearchRoutes.FROM_MAIL,
             arguments =
                 listOf(
                     navArgument("folder") {
@@ -596,25 +601,18 @@ private fun MailNavGraph(
                         nullable = true
                         defaultValue = null
                     },
+                    navArgument("front") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
                 ),
         ) { entry ->
-            val folder = entry.arguments?.getString("folder")?.let(Uri::decode)
-            val viewModel: SearchViewModel =
-                viewModel(factory = SearchViewModel.factory(container, folder))
-            val state by viewModel.state.collectAsState()
-            val config by container.configService.config.collectAsState()
-            SearchScreen(
-                state = state,
-                viewModel = viewModel,
-                bimiLookup = container.bimiLookup,
-                mailDomains = config?.mailDomains.orEmpty(),
-                onOpenMessage = { envelope ->
-                    // Search rows carry their source folder; route there.
-                    envelope.folder?.let { source ->
-                        navController.navigate("message/${Uri.encode(source)}/${envelope.id}")
-                    }
-                },
-                onBack = { navController.popBackStack() },
+            SearchDestination(
+                navController = navController,
+                container = container,
+                folder = entry.arguments?.getString("folder")?.let(Uri::decode),
+                front = SearchMedium.fromToken(entry.arguments?.getString("front"), fallback = SearchMedium.MAIL),
             )
         }
 
@@ -677,7 +675,13 @@ private fun MailNavGraph(
         // The Flagged view from Mail's door; the feed tree's door is in
         // the feeds graph. One screen behind both.
         composable(FlaggedRoutes.FROM_MAIL) {
-            FlaggedDestination(navController, container, compactWidth, openCompose)
+            FlaggedDestination(
+                navController = navController,
+                container = container,
+                compactWidth = compactWidth,
+                openCompose = openCompose,
+                searchRoute = SearchRoutes.fromMail(null, SearchMedium.ALL),
+            )
         }
 
         feedsGraph(navController, container, compactWidth, openCompose)
@@ -882,9 +886,12 @@ private fun FlaggedDestination(
     container: AppContainer,
     compactWidth: Boolean,
     openCompose: (String) -> Unit,
+    /** Search as this door reaches it: on the door's side, opening on All, since the view is neither medium's. */
+    searchRoute: String,
 ) {
     val viewModel: FlaggedViewModel = viewModel(factory = FlaggedViewModel.factory(container))
     val state by viewModel.state.collectAsState()
+    val openSearch = { navController.navigate(searchRoute) }
     if (!compactWidth) {
         FlaggedListDetailScreen(
             container = container,
@@ -892,6 +899,7 @@ private fun FlaggedDestination(
             viewModel = viewModel,
             onBack = { navController.popBackStack() },
             openCompose = openCompose,
+            onOpenSearch = openSearch,
         )
         return
     }
@@ -905,6 +913,44 @@ private fun FlaggedDestination(
         mailDomains = config?.mailDomains.orEmpty(),
         onOpenMessage = { envelope ->
             // Rows span folders; each carries its own.
+            envelope.folder?.let { source ->
+                navController.navigate("message/${Uri.encode(source)}/${envelope.id}")
+            }
+        },
+        onOpenItem = { item -> navController.navigate(FeedRoutes.item(item.feedId, item.sortKey)) },
+        onBack = { navController.popBackStack() },
+        onOpenSearch = openSearch,
+    )
+}
+
+/**
+ * Search, behind either door (`SearchRoutes`): mail and the feeds under one
+ * field, with the control that says which. It is the phone's shape at
+ * every width: a result opens its medium's own reader over the results,
+ * and Back returns to them as they were.
+ */
+@Composable
+private fun SearchDestination(
+    navController: NavHostController,
+    container: AppContainer,
+    /** The folder the search was opened over, which the filter sheet can restrict it to. */
+    folder: String?,
+    /** The scope it opens on. */
+    front: SearchMedium,
+) {
+    val viewModel: SearchViewModel =
+        viewModel(factory = SearchViewModel.factory(container, folder, front))
+    val state by viewModel.state.collectAsState()
+    val config by container.configService.config.collectAsState()
+    val online by container.connectivity.online.collectAsState()
+    SearchScreen(
+        state = state,
+        viewModel = viewModel,
+        online = online,
+        bimiLookup = container.bimiLookup,
+        mailDomains = config?.mailDomains.orEmpty(),
+        onOpenMessage = { envelope ->
+            // Search rows carry their source folder; route there.
             envelope.folder?.let { source ->
                 navController.navigate("message/${Uri.encode(source)}/${envelope.id}")
             }
@@ -1086,6 +1132,11 @@ private fun androidx.navigation.NavGraphBuilder.feedsGraph(
         navController.navigate(FlaggedRoutes.FROM_FEEDS) { launchSingleTop = true }
     }
 
+    // Search from a feed screen opens on Feeds, the medium in front.
+    val openSearch: () -> Unit = {
+        navController.navigate(SearchRoutes.fromFeeds(SearchMedium.FEEDS))
+    }
+
     composable(FeedRoutes.HUB) {
         // Back at the feed tree: the next cold launch opens here, not the
         // list that was popped (the section itself is recorded above).
@@ -1119,11 +1170,37 @@ private fun androidx.navigation.NavGraphBuilder.feedsGraph(
             onPoll = viewModel::poll,
             onOpenScope = openScope,
             onOpenFlagged = openFlagged,
+            onOpenSearch = openSearch,
         )
     }
 
     composable(FlaggedRoutes.FROM_FEEDS) {
-        FlaggedDestination(navController, container, compactWidth, openCompose)
+        FlaggedDestination(
+            navController = navController,
+            container = container,
+            compactWidth = compactWidth,
+            openCompose = openCompose,
+            searchRoute = SearchRoutes.fromFeeds(SearchMedium.ALL),
+        )
+    }
+
+    composable(
+        route = SearchRoutes.FROM_FEEDS,
+        arguments =
+            listOf(
+                navArgument("front") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+    ) { entry ->
+        SearchDestination(
+            navController = navController,
+            container = container,
+            folder = null,
+            front = SearchMedium.fromToken(entry.arguments?.getString("front"), fallback = SearchMedium.FEEDS),
+        )
     }
 
     composable(
@@ -1179,6 +1256,7 @@ private fun androidx.navigation.NavGraphBuilder.feedsGraph(
                     onOpenSettings = state.subscription?.let { sub -> { management.openSettings(sub) } },
                     scopeMenu = scopeMenu,
                     onSwitchScope = openScope,
+                    onOpenSearch = openSearch,
                 )
                 androidx.compose.material3.SnackbarHost(
                     hostState = snackbarHostState,
@@ -1206,6 +1284,7 @@ private fun androidx.navigation.NavGraphBuilder.feedsGraph(
                 onUnsubscribed = { navController.popBackStack(FeedRoutes.HUB, inclusive = false) },
                 scopeMenu = scopeMenu,
                 onSwitchScope = openScope,
+                onOpenSearch = openSearch,
                 feedPane = {
                     FeedPane(
                         state = feedsState,

@@ -58,6 +58,8 @@ fun FlaggedListDetailScreen(
     viewModel: FlaggedViewModel,
     onBack: () -> Unit,
     openCompose: (String) -> Unit,
+    /** Opens search on All from the list's bar. */
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val online by container.connectivity.online.collectAsState()
@@ -95,6 +97,7 @@ fun FlaggedListDetailScreen(
                         onOpenItem = { item -> open(item.ref) },
                         onBack = onBack,
                         highlightedKey = openKey,
+                        onOpenSearch = onOpenSearch,
                     )
                 }
             },

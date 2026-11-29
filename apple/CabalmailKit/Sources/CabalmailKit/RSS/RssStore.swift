@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 /// The RSS reader's on-device store: the whole catalog (folders,
 /// subscriptions), the items the device has synced, the caller's read and
@@ -30,7 +29,7 @@ public actor RssStore {
     /// beside it).
     public nonisolated let directory: URL
     /// Announces each committed write on `changes()`.
-    let changeBroadcast = RssChangeBroadcast()
+    let changeBroadcast = ChangeBroadcast<Change>()
 
     static let schemaVersion = 7
 
@@ -100,6 +99,10 @@ public actor RssStore {
 
     /// Announces a committed write. Empty sets announce nothing.
     func emit(_ change: Change) {
+        switch change {
+        case .items(let ids) where ids.isEmpty, .feeds(let ids) where ids.isEmpty: return
+        default: break
+        }
         changeBroadcast.emit(change)
     }
 
@@ -363,45 +366,6 @@ public actor RssStore {
     func deleteFeedRows(_ feedId: String) throws {
         for table in ["items", "feed_sync", "pending"] {
             try database.run("DELETE FROM \(table) WHERE feed_id = ?", [.init(feedId)])
-        }
-    }
-}
-
-/// `RssStore`'s change announcements: each observer's continuation, a yield
-/// to every one, and their end when the store goes. Its own type, behind a
-/// lock rather than in the actor, so a store write announces without a hop
-/// and a stream's termination handler forgets its observer at once.
-final class RssChangeBroadcast: Sendable {
-    private let continuations = Mutex<[UUID: AsyncStream<RssStore.Change>.Continuation]>([:])
-
-    deinit {
-        // Finish outstanding streams so a consumer's `for await` loop ends
-        // with the store (sign-out releases the per-session client) instead
-        // of suspending forever and retaining its task's captures.
-        for continuation in continuations.withLock({ Array($0.values) }) {
-            continuation.finish()
-        }
-    }
-
-    func stream() -> AsyncStream<RssStore.Change> {
-        let (stream, continuation) = AsyncStream<RssStore.Change>.makeStream()
-        let id = UUID()
-        continuations.withLock { $0[id] = continuation }
-        continuation.onTermination = { @Sendable [weak self] _ in
-            self?.continuations.withLock { $0[id] = nil }
-        }
-        return stream
-    }
-
-    var hasObservers: Bool { continuations.withLock { !$0.isEmpty } }
-
-    func emit(_ change: RssStore.Change) {
-        switch change {
-        case .items(let ids) where ids.isEmpty, .feeds(let ids) where ids.isEmpty: return
-        default: break
-        }
-        for continuation in continuations.withLock({ Array($0.values) }) {
-            continuation.yield(change)
         }
     }
 }

@@ -228,6 +228,31 @@ class InMemoryRssStore(
                 .toList()
         }
 
+    override suspend fun searchItems(
+        search: RssItemSearch,
+        limit: Int,
+        after: RssItemCursor?,
+    ): List<RssItem> =
+        mutex.withLock {
+            searchMatchesLocked(search)
+                .sortedWith(RssSearchQuery.order)
+                .filter { after == null || RssSearchQuery.isAfter(it, after) }
+                .take(limit)
+        }
+
+    override suspend fun searchItemCount(search: RssItemSearch): Int =
+        mutex.withLock { searchMatchesLocked(search).size }
+
+    /** Every item of a subscribed feed that [search] finds, in no order. */
+    private fun searchMatchesLocked(search: RssItemSearch): List<RssItem> {
+        val feedIds = feedIdsLocked(RssItemScope.All).toSet()
+        return items.values
+            .filter { it.item.feedId in feedIds }
+            .mapNotNull { stored ->
+                project(stored).takeIf { RssSearchQuery.matches(search, it, stored.bodyText) }
+            }
+    }
+
     override suspend fun itemCount(feedId: String): Int =
         mutex.withLock { items.values.count { it.item.feedId == feedId } }
 
