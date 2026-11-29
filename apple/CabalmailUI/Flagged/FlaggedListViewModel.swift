@@ -68,7 +68,7 @@ final class FlaggedListViewModel {
 
     private var mail = FlaggedMailHalf()
     private var feed = FlaggedFeedHalf()
-    private var feedReading = false
+    private let feedReads = FlaggedFeedReads()
     private var started = false
     /// Whether the row that asks for more is on screen: a page that moves
     /// the horizon without filling the screen leaves it there, and nothing
@@ -274,17 +274,21 @@ final class FlaggedListViewModel {
         await readFeed()
     }
 
-    /// Reads the feed half from the store (`FlaggedFeedHalf.query`).
+    /// Reads the feed half from the store, once the reads asked for before
+    /// this one have landed (`FlaggedFeedReads`).
     private func readFeed(more: Bool = false) async {
+        await feedReads.inTurn(nextPage: more) { [weak self] in await self?.readFeedInTurn(more: more) }
+    }
+
+    /// One read of the store (`FlaggedFeedHalf.query`), asked with what the
+    /// reads before it left: the page after the rows they landed, or
+    /// nothing when they found the store has no more.
+    private func readFeedInTurn(more: Bool) async {
         guard feedStore.store != nil else {
             feed.landNothing()
             return rebuild()
         }
-        if more {
-            guard !feedReading, feed.hasMore else { return }
-        }
-        feedReading = true
-        defer { feedReading = false }
+        if more, !feed.hasMore { return }
         let asked = criterion
         // A pick made while the store was being read asked for another list.
         guard let read = await feedStore.read(feed.query(matching: asked, more: more)), criterion == asked
