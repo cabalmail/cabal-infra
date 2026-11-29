@@ -203,5 +203,11 @@ final class AccountStoreSharingTests: AccountDirectoryTestCase {
 
         XCTAssertFalse(client.envelopeCache === abandoned.envelopeCache)
         XCTAssertTrue(exists(home.appendingPathComponent("mail.sqlite")))
+        XCTAssertFalse(exists(home.appendingPathComponent("envelopes")), "the old lists' directory is not made")
+        let saved = await savedUIDs(in: client)
+        XCTAssertEqual(saved, [1])
+        let second = try makeClient(alice)
+        let shared = await savedUIDs(in: second)
+        XCTAssertEqual(shared, [1], "a second client reads the first one's write")
     }
 }

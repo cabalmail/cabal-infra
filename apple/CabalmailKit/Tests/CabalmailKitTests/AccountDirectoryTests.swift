@@ -86,11 +86,16 @@ final class AccountDirectoryTests: AccountDirectoryTestCase {
         )
 
         XCTAssertTrue(exists(home.appendingPathComponent("mail.sqlite")), "the message lists")
+        let saved = await savedUIDs(in: client)
+        XCTAssertEqual(saved, [1], "and the list that was merged is in it")
         XCTAssertFalse(try names(in: home.appendingPathComponent("bodies")).isEmpty)
         XCTAssertEqual(try names(in: home.appendingPathComponent("folders")), ["folders.json"])
-        // SQLite's own side files come and go beside the file.
+        // SQLite's own two side files come and go beside the file. No
+        // `envelopes` directory is made: it is only read, for the lists an
+        // earlier build left.
+        let sideFiles = ["mail.sqlite-wal", "mail.sqlite-shm"]
         XCTAssertEqual(
-            try names(in: home).filter { !$0.hasPrefix("mail.sqlite-") }, ["bodies", "folders", "mail.sqlite"],
+            try names(in: home).filter { !sideFiles.contains($0) }, ["bodies", "folders", "mail.sqlite"],
             "nothing else moved in"
         )
         for legacy in ["envelopes", "bodies", "folders"] {
@@ -111,6 +116,8 @@ final class AccountDirectoryTests: AccountDirectoryTestCase {
             envelopes: [TestFixtures.makeEnvelope(uid: 1)], uidValidity: 1, uidNext: 2, into: "INBOX"
         )
         XCTAssertTrue(exists(root.appendingPathComponent("mail.sqlite")))
+        let saved = await savedUIDs(in: client)
+        XCTAssertEqual(saved, [1])
         XCTAssertFalse(exists(root.appendingPathComponent("accounts")))
 
         await client.clearLocalData()
@@ -135,6 +142,9 @@ final class AccountDirectoryTests: AccountDirectoryTestCase {
         }
         let alice = try account("cabalmail.example", "alice")
         let client = try makeClient(alice)
+        try await client.envelopeCache.merge(
+            envelopes: [TestFixtures.makeEnvelope(uid: 1)], uidValidity: 1, uidNext: 2, into: "INBOX"
+        )
         for directory in legacy {
             XCTAssertTrue(exists(directory), "precondition: opening the client leaves \(directory.lastPathComponent)")
         }
@@ -146,6 +156,8 @@ final class AccountDirectoryTests: AccountDirectoryTestCase {
         }
         let home = AccountDirectory.url(for: alice, in: root)
         XCTAssertTrue(exists(home.appendingPathComponent("mail.sqlite")), "its own are emptied in place")
+        let emptied = await client.envelopeCache.snapshot(for: "INBOX")
+        XCTAssertNil(emptied)
     }
 
     func testASignOutWipeRemovesThemToo() async throws {
