@@ -3,14 +3,21 @@ import XCTest
 
 /// `EnvelopeCache.markAllSeen(folder:)`, which Mark All as Read uses to
 /// keep a folder's saved list, read, instead of deleting it (#1850).
-final class EnvelopeCacheMarkAllSeenTests: XCTestCase {
-    private var tempDir: URL!
+class EnvelopeCacheMarkAllSeenTests: XCTestCase {
+    private(set) var tempDir: URL!
     private var cache: EnvelopeCache!
 
     override func setUp() async throws {
         tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("cabalmail-envelope-seen-\(UUID().uuidString)")
-        cache = try EnvelopeCache(directory: tempDir)
+        cache = try makeCache()
+    }
+
+    /// The cache under test. The suite runs once over the JSON files, which
+    /// is what ships, and once over `mail.sqlite`
+    /// (`EnvelopeCacheSQLiteStorageTests.swift`), with the same expectations.
+    func makeCache() throws -> EnvelopeCache {
+        try EnvelopeCache(directory: tempDir)
     }
 
     override func tearDown() async throws {
