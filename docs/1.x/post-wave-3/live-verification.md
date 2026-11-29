@@ -20,14 +20,14 @@ Re-checked against `stage` at `966bbd6` (release 1.66.0) and GitHub on 2026-11-2
 | Work item | Status |
 |---|---|
 | Decisions 1 to 5 | All answered (2026-11-29). 1: A. 2: the helper-served stage test account that is not test account 1. 2a: first (a), which turned out not to exist, then the app's own `/send`. 3: Yes. 4: No. 5: the default, the list is given and nothing waits on it. |
-| Step 0. Rig prep | Not started (2026-11-29). Other plans' runs have settled three of its questions; they are written into the step. |
+| Step 0. Rig prep | Done as far as the run needed it (2026-11-29); the Spotlight question was not taken further. |
 | Step 1. Fixture | Done (2026-11-29): `SoakBig` holds 800 messages in test account 2. The Status line under Step 1 has the details; the script is in #2622. |
-| Step 2. Wave 0 paths | Not started (2026-11-29). |
-| Step 3. Account switch | Not started (2026-11-29). One of its checks, the Mac's "Another account starts windows fresh", passed in account-isolation.md's Mini run (2026-11-22). |
-| Step 4. Outbox backoff run | Not started (2026-11-29). |
-| Step 5. Simulator checks while Step 4 runs | Not started (2026-11-29). |
-| Step 6. Write-up and cleanup | Not started (2026-11-29). |
-| Part B. The maintainer's devices | Not started (2026-11-29). |
+| Step 2. Wave 0 paths | Done (2026-11-29): the scrub passed; website data passed with a residue, #2631. The watermark check is option B and was not run. |
+| Step 3. Account switch | Done on the iPhone simulator (2026-11-29): #1848, #1825, #1851, #1872, #1883 and #1937 passed, #1852 is inconclusive. The iPad, watch and Mac legs were not run. Record: #2632. |
+| Step 4. Outbox backoff run | Done (2026-11-29): ten attempts on the schedule, 3 h 4 min 26 s, then the failed banner and Discard. |
+| Step 5. Simulator checks while Step 4 runs | Partly done (2026-11-29): the deep place, the cold-start notification tap and the offline cold launch passed. The two iPad checks were not run; the option B items were out of scope. |
+| Step 6. Write-up and cleanup | Done (2026-11-29): the record is #2632, with eight evidence comments and one new issue (#2631). |
+| Part B. The maintainer's devices | Given to the maintainer (2026-11-29); nothing waits on it (decision 5). B4 is wanted: the simulator showed only the failed-request half. |
 
 ## Decisions for the maintainer
 
@@ -140,11 +140,14 @@ No code PRs. Each check ends in one GitHub comment on the item it checked (stage
 - Confirm with the maintainer which accounts the credential helper serves now and which of them is the second account. Signing test account 1 back in on the Mac goes through the helper, with the maintainer's go-ahead for that sign-in. Without it, skip every Mac sign-out (Step 3's Mac leg, #1886) and say so.
 - Run `xcrun simctl list runtimes`. Build stage for the iPhone and iPad simulators and the signed Mac app, holding `/tmp/cabal-build.lock`.
 - Build tag 1.22.6 in a throwaway worktree, capped at 45 minutes. It is the scrub's starting point and the pre-fix control for #1825, #1848, #1851 and #1852 (fixed in 1.24.0 and 1.25.0). If today's Xcode cannot build it, record the scrub as test-only and drop the controls.
+
+  > **Erratum (2026-11-29):** 1.22.6 is not the pre-fix build for #1852: its fix (`6b6dec5cb`) first shipped in 1.25.0, and the issue places the fault in 1.23.0, so the control for it is 1.24.0. Run on both, the recipe showed the fault on neither (Step 3's Status).
+
 - Shim probe, capped at 90 minutes. Ask the maintainer where the shim is; if it cannot be found, rebuild it outside the repo within the cap. Probe only what "The rig" lists as not yet shown: on an iPhone clone, fail `/push_deregister` and `/send` with a 500, answer for Cognito's host, and hold a reply until released; on the Mac, hold a named endpoint and fail `/send`. Record what works; each check below names what it needs.
 - Spotlight, 30 minutes. The first question is answered: on 2026-11-22, in B6.1's pass (flags-and-cross-media.md), every donation the signed debug build made to Core Spotlight on the Mini failed, messages and feed items alike, with `CSIndexErrorDomain` -1003 over a Cocoa 4097, "Couldn't communicate with a helper application", whether the app was launched through `open` or directly, while `mdutil -s /` said indexing was enabled. So the app never reaches the index there. Still to find: why the helper is unreachable. With decision 4 Yes, install the TestFlight Mac build and see whether its donations succeed.
 - Check whether the Mac debug build may badge its Dock icon (System Settings, Notifications). That decides #1886.
 
-**Status:** Not started (2026-11-29).
+**Status:** Done as far as the run needed (2026-11-29), on the Mini over SSH from a second Mac. Stage `8de52bfe0` built for the iOS simulator and, signed, for macOS; tags 1.22.6 and 1.24.0 built for the simulator; each took about half a minute. The credential helper serves test accounts 1 and 2. Shim on the iPhone simulator: an injected status for `/push_deregister`, a failure injected after a delay, replies held up to 170 s (they need `trickleMs` past 60 s) and every request failing as offline all worked; answering for Cognito's host and holding until released were not tried. Shim on the Mac: not used, because re-signing the app to inject it was refused by the driving machine's safety check. The Dock icon showed no badge with two unread in INBOX, so #1886 was skipped. Spotlight was not taken further (decision 4 is No). Record: #2632.
 
 **Step 1. Fixture (about an hour; may run first, on its own, now).**
 - In the second account, create `SoakBig` and a rule "Subject contains [soakbig]: Move to SoakBig" in the app's Rules settings, on a simulator clone signed in to it. A rule-filed message pushes only to devices opted in to that folder, and the inbox is the default (`docs/push-notifications.md:33-37, 336-338`), so nothing buzzes.
@@ -165,7 +168,7 @@ No code PRs. Each check ends in one GitHub comment on the item it checked (stage
 - **Website data at sign-out (PR #1781, defect 9).** iPhone clone: open articles in two feeds so their per-feed stores fill, note their contents, sign out. Expect the contents emptied; the directories may linger (`apple/CabalmailUI/Feeds/FeedWebStorage.swift:19`).
 - **Offline feed watermark (PR #1781, defect 7; option B only).** An iPhone clone, where the shim has both failed requests as offline and logged request bodies, or the Mac. With the shim failing requests as offline: Mark All as Read on a throwaway feed folder, wait two minutes, lift the rule. Expect the drained request to carry the tap-time watermark. The Lambda half has unit tests. Never mark All Feeds read on a shared account. feed-bulk-actions.md's PR B asks for this same check after its Kit change; a run here does not replace that one.
 
-**Status:** Not started (2026-11-29).
+**Status:** Done (2026-11-29) on stage `8de52bfe0`, iPhone 17 simulator, iOS 27.0. **Scrub: passed.** A 1.22.6 install held both legacy keychain items (they are stored under a SHA-1 of the account name, which is how they were matched); after the stage build was installed over it and launched once, both were gone and the app was signed in with its mail listed. It was signed in as test account 1, not the second account. **Website data: passed, with a residue.** Each opened feed's store fell to WebKit's own bookkeeping files with no cookie file, but its tracking-statistics rows stayed; filed as #2631. The offline feed watermark is option B and was not run. Record: #2632.
 
 **Step 3. Account switch (about four hours; option A or B).** Each check on its own iPhone clone signed in as test account 1, switching to the second account through the credential helper; never print a credential. A sign-in while a session is still wired is now refused (#2559), so each switch is a full sign-out and then a sign-in. First run #1852 and #1825 on a fresh 1.22.6 clone, between the same two accounts, with the same recipe. If the old build does not show the bug, the recipe does not discriminate (a held request may simply be cancelled at sign-out), and the stage result is recorded as inconclusive. Add #1848 and #1851 controls if time allows.
 - **#1825.** Hold the second account's folder-count (STATUS) replies at the switch. Expect empty sidebar counts, not test account 1's. Then: move a test account 1 INBOX message, sign out within 60 s, sign in as the second account. Expect the second account's message with that UID to stay visible.
@@ -178,11 +181,14 @@ No code PRs. Each check ends in one GitHub comment on the item it checked (stage
 - **Optional, two minutes.** If a paired watch simulator exists, check that it drops test account 1's addresses after the switch (`sessionDidEnd`, `SessionManager.swift:638`). Nobody has checked it.
 - **Mac leg,** only with the maintainer's go-ahead for the sign-out and for signing test account 1 back in, in one announced block. The two-window check (the checklist's Mac "Another account starts windows fresh") passed on 2026-11-22 and is not repeated for itself. While switching: open Settings, Account straight after the second account signs in and read the username at once and again twenty seconds later; expect the second account's both times (the first account's was seen there once on 2026-11-22). #1886, only if the Dock badge shows: hold the badge poller's INBOX count, sign out, let it land; expect no badge. Sign test account 1 back in.
 
-**Status:** Not started (2026-11-29). The Mac's "Another account starts windows fresh" passed in account-isolation.md's Mini run (2026-11-22).
+**Status:** Done on the iPhone simulator (2026-11-29), stage `8de52bfe0`, iOS 27.0, two fresh simulators (no clones). **Passed:** #1848 and #1825's counts, with a 1.22.6 control that shows the previous account's count; #1825's moved message; #1851; #1872; #1883; #1937. **Inconclusive: #1852.** Stage sent no late flag request and left the next account's message unread, but so did 1.22.6 and 1.24.0 under the same recipe, so the recipe cannot fail. **Not run:** the iPad two-window switch, the watch, and the whole Mac leg (so the Account pane's username was not looked at again); #1825's Spotlight link; #1872's tap and action variants; controls for #1851, #1883, #1937 and #1872. The Mac's "Another account starts windows fresh" passed in account-isolation.md's Mini run (2026-11-22). The record and each item's evidence comment: #2632.
 
 **Step 4. Outbox backoff run (decision 3; about 3 h 4 min, unattended).** Mac, signed in as test account 1. Plant one outbox entry and have the shim fail `/send` with a 500. Not the in-flight reply: that rolls the attempt count back (`SendQueue.swift:315-324`). Two ways to plant it. The simpler one: queue a real send while the shim fails `/send`. Or write the file: the outbox is one JSON file per entry, named by UUID, in an `outbox` directory under the app's cache directory, shared by every account (`CabalmailClient.swift:181`, `Outbox/Outbox.swift:13-21, 221`), each file a `PersistedRecord` envelope, `{"schemaVersion": N, "payload": {...}}` (`Persistence/PersistedRecord.swift`). Leave the window behind others so App Nap can act. Read attempts from Settings, Diagnostics, Debug Log, or count `/send` hits in the shim log; not from `log stream`. Expect gaps of about 30 s, 1, 2, 4, 8, 16 and 32 min, then 1 h and 1 h, then the failed banner with Retry. Then Discard the entry. Until it ends, nothing signs out, quits or rebuilds the Mac app: a sign-out empties the outbox (`CabalmailClient+Maintenance.swift:52`, from `SessionManager.swift:635`). If the Mac cannot be kept still for three hours, run it on an iPhone clone kept in front and record that App Nap was not covered.
 
-**Status:** Not started (2026-11-29).
+> **Erratum (2026-11-29):** The run needs no shim on the Mac, and the shim could not be put there in this run. An outbox entry whose From address the account does not own is refused by the server on every attempt, before anything is sent, and the queue rewrites the entry's file after each attempt, so the attempt times can be read from that file.
+
+
+**Status:** Done (2026-11-29) on the signed stage Mac build (`8de52bfe0`) as test account 1, with Finder in front for the whole run. Ten attempts with gaps of 31 s, 62 s, 127 s, 253 s, 487 s, 962 s, 1,925 s, 3,605 s and 3,614 s, 3 h 4 min 26 s in all; the entry was marked failed one second after the tenth, the window showed the failed banner with Retry, and Discard (with its confirmation) removed it. It ran before Step 3, not after, since Step 3's Mac leg was the only thing that could have signed the app out and that leg was not run. Whether App Nap itself engaged was not measured. Record: #2632.
 
 **Step 5. Simulator checks while Step 4 runs (about three hours).**
 - **#1818 (B).** In `SoakBig`, jump past row 600, send one `[soakbig]` message, let the list refresh, scroll back up. Expect no skipped or doubled row.
@@ -194,11 +200,11 @@ No code PRs. Each check ends in one GitHub comment on the item it checked (stage
 - **iPad two-window menu (#1783).** Two full-screen windows; choose Message, Reply by clicking the menu bar (click the app name by the date, #2025). Expect one reply, in the front window only. If SimDrive cannot reach the menu, record that.
 - **iOS offline cold launch (PR #1887 gap).** Terminate, have the shim fail every API request as offline, launch. Expect the app signed in, cached INBOX shown and the offline banner. This shows the failed-request path only: under the shim the simulator's connection stays up, so the path monitor's side of it stays Part B's B4.
 
-**Status:** Not started (2026-11-29).
+**Status:** Partly done (2026-11-29) on stage `8de52bfe0`, iPhone 17 simulator, iOS 27.0, as test account 2. **Passed:** the deep place (in `SoakBig`, the 276th-newest message was at the top before and after Home, terminate, launch); the cold-start notification tap (the app launched into the pushed message); the offline cold launch for the failed-request path (signed in, cached rows, "Couldn't reach the server. The Internet connection appears to be offline."). **Not run:** the CloudWatch count and the iPad two-window menu (#1783), which need two iPad windows; the notification's Mark as Read action; #1818, #1823 and #1828, which are option B. Record: #2632.
 
 **Step 6. Write-up and cleanup (about 45 minutes).** Open one GitHub issue with no PII as the soak record: the SHA per step, what was forced and when it landed, the controls, the results, a list of every comment and issue posted, the Spotlight finding, and the shim and fixture recipes, with the shim's source and rule-file interface and the Step 1 sender script as code blocks, for test-debt.md B4. Tell the maintainer the AWS reads used rather than posting them. Then a docs-only PR that fills in this plan's Progress table and Status lines and links that issue. Clean up: put mark-as-read-on-open back as it was; mark unread again what the checks marked read; delete the clones, planted outbox entries, the 1.22.6 worktree and its DerivedData, and the shim's rule and log files; leave the Mac app signed in as test account 1 for the tester agent. Keep `SoakBig` and its rule; deleting the folder in the app removes them later. Give the maintainer Part B.
 
-**Status:** Not started (2026-11-29).
+**Status:** Done (2026-11-29). The record is #2632; eight evidence comments went on #1825, #1848, #1851, #1852, #1872, #1883, #1937 and #2030, and one failure was filed, #2631. Cleanup: both simulators deleted; this run's Mac build quit and its worktrees, build products and cached tokens removed; both accounts' scratch folders, rules and tagged messages removed, so test account 1 is as it was apart from three UIDs used in Sent, and test account 2 keeps only the fixture. No setting was changed in either account. The helper scripts stay on the Mini in its soak-kit folder, under `lv`.
 
 **Part B. The maintainer's devices** (stage TestFlight build; nothing holds a release):
 - **B1, real push after an account switch (about 10 minutes).** iPhone with notifications on, signed in to stage account X. Turn on Airplane Mode, sign out (so deregistration fails, as in #1883), turn it off, sign in as stage account Y. Send mail to X. Expect no notification for it, earlier X notifications gone from Notification Center, and the app badge at 0 after the sign-out. Stage only: the prod-and-stage case is a known gap that stays open, since account-isolation.md's decision 4 (stamp each push with its account) was answered No on 2026-11-22.
@@ -208,7 +214,7 @@ No code PRs. Each check ends in one GitHub comment on the item it checked (stage
 - **B5, only with a Vision Pro:** look at the app icon and move your head; the layers should separate (`docs/apple.md:1016-1020`).
 - **B6, optional, whenever you are at the Mini:** allow the Safari extension consent so a session can run #1765's History check. You declined it on 2026-10-06; it is offered for a time you are there, not re-proposed.
 
-**Status:** Not started (2026-11-29).
+**Status:** Given to the maintainer (2026-11-29); nothing waits on it (decision 5). B4 is the one this run could not cover: the simulator showed only the failed-request half of the offline cold launch.
 
 ## Background from the rearchitecture
 
