@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -95,6 +96,8 @@ fun FlaggedScreen(
     modifier: Modifier = Modifier,
     /** The key of the row open in a pane beside the list ([com.cabalmail.kit.models.ItemRef.key]), if any. */
     highlightedKey: String? = null,
+    /** Opens search on All, since the view belongs to neither medium; null draws no magnifier. */
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     val palette = LocalFlagPalette.current
     var pendingPurge by remember { mutableStateOf<Envelope?>(null) }
@@ -111,6 +114,13 @@ fun FlaggedScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    }
+                },
+                actions = {
+                    if (onOpenSearch != null) {
+                        IconButton(onClick = onOpenSearch) {
+                            Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search))
+                        }
                     }
                 },
             )

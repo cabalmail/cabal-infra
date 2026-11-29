@@ -218,6 +218,10 @@ interface RssDao {
     @RawQuery
     suspend fun itemViews(query: SupportSQLiteQuery): List<RssItemView>
 
+    /** A `SELECT COUNT(*)` built at run time (a search's count). */
+    @RawQuery
+    suspend fun count(query: SupportSQLiteQuery): Int
+
     @Query(
         "SELECT s.subscription_id AS subscription_id, COUNT(*) AS count FROM rss_items i " +
             "JOIN rss_subscriptions s ON s.feed_id = i.feed_id " +
@@ -679,6 +683,20 @@ class RoomRssStore(
                     arrayOf<Any>(match, feedId, limit),
                 ),
             ).map { it.toItem() }
+    }
+
+    override suspend fun searchItems(
+        search: RssItemSearch,
+        limit: Int,
+        after: RssItemCursor?,
+    ): List<RssItem> {
+        val statement = RssSearchQuery.page(search, feedIds(RssItemScope.All), limit, after) ?: return emptyList()
+        return dao.itemViews(SimpleSQLiteQuery(statement.sql, statement.binds.toTypedArray())).map { it.toItem() }
+    }
+
+    override suspend fun searchItemCount(search: RssItemSearch): Int {
+        val statement = RssSearchQuery.count(search, feedIds(RssItemScope.All)) ?: return 0
+        return dao.count(SimpleSQLiteQuery(statement.sql, statement.binds.toTypedArray()))
     }
 
     override suspend fun itemCount(feedId: String): Int = dao.itemCount(feedId)
