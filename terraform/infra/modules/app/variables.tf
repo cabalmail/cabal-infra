@@ -212,3 +212,9 @@ variable "quiesced" {
   default     = false
   description = "Mirror of the root quiesced flag (docs/quiesce.md). Pauses the EventBridge Scheduler schedules this module owns that would otherwise do work a quiesced environment cannot complete (the RSS fetch tick)."
 }
+
+variable "enforce_agent_access_toggle" {
+  type        = bool
+  default     = false
+  description = "Refuse /mcp requests from users whose agent access switch is off (docs/1.x/agent-access-settings-plan.md). Defaults to false (audit mode: such requests are logged as would_block and admitted)."
+}

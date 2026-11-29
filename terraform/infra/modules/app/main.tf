@@ -80,8 +80,12 @@ module "cabal_method" {
   rss_cache_bucket    = aws_s3_bucket.rss_cache.bucket
 
   # The agent-grant endpoints mint, list and revoke /mcp bearer tokens, and
-  # only they touch cabal-agent-grants (see mcp.tf).
-  agent_grants_access = contains(["new_agent_grant", "list_agent_grants", "revoke_agent_grant"], each.key)
+  # only they (and the agent settings endpoints that list, change and remove
+  # them) touch cabal-agent-grants (see mcp.tf).
+  agent_grants_access = contains(["new_agent_grant", "list_agent_grants", "revoke_agent_grant", "get_agent_access", "update_agent", "revoke_agent"], each.key)
+  # The agent settings endpoints read and write the owner's switch and OAuth
+  # agent rows in cabal-agent-access; no other endpoint touches it.
+  agent_access_table_access = contains(["get_agent_access", "set_agent_access", "update_agent", "revoke_agent"], each.key)
 }
 
 resource "aws_api_gateway_deployment" "deployment" {
