@@ -10,8 +10,8 @@ or controllable from a client today.
 
 | PR | What | State |
 |---|---|---|
-| 1 | Server side: `cabal-agent-access` table, four endpoints, the authorizer reads the switch in audit mode and keeps a row per OAuth agent | In review |
-| 2 | Apple: Agents screen in Settings | Not started |
+| 1 | Server side: `cabal-agent-access` table, four endpoints, the authorizer reads the switch in audit mode and keeps a row per OAuth agent | Done (#2635) |
+| 2 | Apple: Agents screen in Settings; `config.json` carries `mcp_client_id` for the claude.ai steps | In review |
 | 3 | Enforce the switch (`TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE`) | Not started |
 | 4 | Pre-token-generation gate: refuse a new OAuth sign-in while the switch is off | Not started |
 | 5 | Android: Agents screen in Settings | Not started |
@@ -109,7 +109,10 @@ covers a session the authorizer never saw.
    before, except an OAuth agent the owner removes through the new endpoint.
    Code that reaches the Lambda before the table or its IAM exists reads as
    "unavailable" and is admitted.
-2. **PR 2** ships the Apple screen.
+2. **PR 2** ships the Apple screen, which is how each user switches access
+   on before step 3. Until PR 3 the switch is recorded but not enforced, so
+   in that window turning it off does not yet stop an agent, though the
+   screen's wording says it does.
 3. Before **PR 3**, each user with an agent switches access on; the
    `would_block` lines in `/cabal/lambda/authorize_agent` show who has not.
    Enforcing before that cuts those agents off, since off is the default.

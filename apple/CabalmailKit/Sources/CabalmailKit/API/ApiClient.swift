@@ -210,6 +210,30 @@ public protocol ApiClient: Sendable {
     /// `domain`, via `/set_user_domain_access`.
     func setUserDomainAccess(user: String, domain: String, allowed: Bool) async throws
 
+    // MARK: Agent access
+    // The signed-in user's own agents (`docs/1.x/agent-access-settings-plan.md`).
+    // Errors answer `{"status": "..."}` with 400, 404 or 409.
+
+    /// The switch and every agent, newest first, from `/get_agent_access`.
+    func getAgentAccess() async throws -> AgentAccessSettings
+
+    /// Turns agent access on or off for the user (`/set_agent_access`).
+    /// Off pauses every agent; it removes none.
+    func setAgentAccess(enabled: Bool) async throws
+
+    /// Renames an agent or changes its access level (`/update_agent`); nil
+    /// leaves that field alone. Answers the agent as it now stands. A
+    /// removed or expired token answers 409.
+    func updateAgent(id: String, label: String?, access: AgentAccessLevel?) async throws -> Agent
+
+    /// Removes an agent of either kind (`/revoke_agent`).
+    func revokeAgent(id: String) async throws
+
+    /// Mints a bearer token for an agent such as Claude Code
+    /// (`/new_agent_grant`). The token is in the reply and nowhere else. The
+    /// server answers 409 once the user has ten live tokens.
+    func mintAgentToken(label: String, access: AgentAccessLevel, expiresInDays: Int) async throws -> MintedAgentToken
+
     // MARK: Navigation cursor
     /// Loads the cross-client navigation cursor from `/get_nav_state`, or nil
     /// when none has been saved yet (the Lambda returns `{}`). See `NavState`.

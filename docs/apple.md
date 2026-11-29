@@ -1174,8 +1174,10 @@ difference goes in one of two places:
 - **An API one platform lacks** goes behind an adapter in `Platform/`:
   one call the feature view makes on every platform, with the
   conditional inside it. `inlineNavigationTitle()`, `textEntry(_:)`,
-  `editButtonToolbar()`, and the list and form style helpers are
-  adapters of this kind. A file that wraps a
+  `editButtonToolbar()`, the list and form style helpers, and
+  `SheetForm` / `SheetSection` (a small form sheet's body: `MacSheetForm`
+  on macOS, a `Form` elsewhere) are adapters of this kind. A file that
+  wraps a
   UIKit or AppKit view (`UIViewRepresentable`, `NSViewRepresentable` and
   their view-controller forms) is an adapter too, wherever it lives.
 
