@@ -248,14 +248,22 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
         )
     }
 
+    /// JSON as the text a `TEXT` column holds.
+    private static func text(_ json: Data) throws -> String {
+        guard let text = String(bytes: json, encoding: .utf8) else {
+            throw CabalmailError.storage("a window record did not encode as UTF-8")
+        }
+        return text
+    }
+
     /// Replaces the folder's record with `record`, or with none.
     private static func setWindow(_ record: WindowRecord?, of folder: String, in database: SQLiteDatabase) throws {
         try database.run("DELETE FROM windows WHERE folder = ?", [.text(folder)])
         guard let record else { return }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let sort = try String(decoding: encoder.encode(record.sort), as: UTF8.self)
-        let uids = try String(decoding: encoder.encode(record.uids), as: UTF8.self)
+        let sort = try Self.text(encoder.encode(record.sort))
+        let uids = try Self.text(encoder.encode(record.uids))
         try database.run(
             "INSERT INTO windows (folder, sort, total, uid_next, uids) VALUES (?, ?, ?, ?, ?)",
             [.text(folder), .text(sort), .integer(Int64(record.total)), .integer(Int64(record.uidNext)), .text(uids)]
