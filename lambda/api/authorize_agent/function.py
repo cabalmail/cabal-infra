@@ -22,6 +22,13 @@ an OAuth client where to sign in). A live credential yields an Allow for the
 method being called, with the grant's identity and scope in the context the
 /mcp Lambda reads. API Gateway is configured not to cache the result, so
 revoking a minted grant takes effect on the next request.
+
+Both kinds then pass the owner's agent access settings (agent_access.py):
+the per-user switch, which refuses every credential of a user whose access
+is off once ENFORCE_AGENT_ACCESS_TOGGLE is "true" (until then it only logs
+`would_block`); and, for an OAuth token, the agent's own record, which the
+authorizer creates on first use, which can cut off sign-ins made before the
+owner removed the agent, and which can lower the agent to read-only.
 '''
 import time
 from agent_grants import ( # pylint: disable=import-error
@@ -32,6 +39,17 @@ from agent_grants import ( # pylint: disable=import-error
     is_live,
     is_token_shaped,
     token_hash,
+)
+from agent_access import ( # pylint: disable=import-error
+    DEFAULT_OAUTH_ACCESS,
+    DEFAULT_OAUTH_LABEL,
+    access_table,
+    is_enabled,
+    narrower_access,
+    oauth_revoked,
+    oauth_sk,
+    toggle_enforced,
+    user_rows,
 )
 from agent_oauth import ( # pylint: disable=import-error
     TokenRejected,
@@ -67,6 +85,7 @@ def grant_policy(event, token):
         print(f'[authorize_agent] refused grant_id={hashed[:16]} '
               f'reason={"unknown" if not item else "revoked or expired"}')
         raise Exception('Unauthorized')  # pylint: disable=broad-exception-raised
+    access_settings_admit(item['user'], load_access_rows(item['user']), item['grant_id'])
     record_use(hashed, now)
     # Context values must be strings, numbers or booleans, so the folder
     # set travels comma-joined; folder names cannot contain a comma
@@ -92,12 +111,146 @@ def oauth_policy(event, token):
     except TokenRejected as err:
         print(f'[authorize_agent] refused oauth token reason={err}')
         raise Exception('Unauthorized') from err  # pylint: disable=broad-exception-raised
-    return allow(event, claims['username'], {
-        'user': claims['username'],
+    user = claims['username']
+    client_id = claims['client_id']
+    rows = load_access_rows(user)
+    access_settings_admit(user, rows, f'oauth:{client_id}')
+    row = rows[1].get(client_id) if rows is not None else None
+    auth_time = claims_auth_time(claims)
+    session = claims_session(claims)
+    if oauth_revoked(row, auth_time, session):
+        # The owner removed this agent after this sign-in. Enforced whatever
+        # the toggle's mode: removal is an explicit act, not a default.
+        print(f'[authorize_agent] refused oauth token reason=agent removed '
+              f'user={user} client={client_id}')
+        raise Exception('Unauthorized')  # pylint: disable=broad-exception-raised
+    now = int(time.time())
+    if rows is not None:
+        record_oauth_use(user, client_id, row, (auth_time, session), now)
+    scope_access = ACCESS_READ_FLAG if can_flag(claims, config) else ACCESS_READ_ONLY
+    return allow(event, user, {
+        'user': user,
         'grant_id': session_id(claims),
-        'access': ACCESS_READ_FLAG if can_flag(claims, config) else ACCESS_READ_ONLY,
+        'access': narrower_access(scope_access, row.get('access') if row else None),
         'folders': ','.join(sorted(MINTABLE_FOLDERS)),
     })
+
+
+def claims_auth_time(claims):
+    '''The epoch second of the sign-in a token descends from, or None. Cognito
+    keeps it across refreshes, which is what lets a removal stamp tell an old
+    sign-in from a new one.'''
+    value = claims.get('auth_time')
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def claims_session(claims):
+    '''The sign-in session a token descends from (Cognito's origin_jti, which a
+    refresh keeps), or None.'''
+    value = claims.get('origin_jti')
+    return value if isinstance(value, str) and value else None
+
+
+def load_access_rows(user):
+    '''The user's agent access rows (agent_access.user_rows), or None when they
+    cannot be read. access_settings_admit decides what None means.'''
+    try:
+        return user_rows(user)
+    except Exception as err:  # pylint: disable=broad-exception-caught
+        print(f'[authorize_agent] agent access settings unavailable user={user} '
+              f'error={type(err).__name__}')
+        return None
+
+
+def access_settings_admit(user, rows, agent):
+    '''Raises Unauthorized when the user's agent access is off, or cannot be
+    read, and the switch is enforced. In audit mode it logs what it would have
+    refused and returns. `agent` names the credential in the log; it is never
+    the token.'''
+    if rows is None:
+        reason = 'access settings unavailable'
+    elif not is_enabled(rows[0]):
+        reason = 'agent access off'
+    else:
+        return
+    if toggle_enforced():
+        print(f'[authorize_agent] refused user={user} agent={agent} reason={reason}')
+        raise Exception('Unauthorized')  # pylint: disable=broad-exception-raised
+    print(f'[authorize_agent] would_block user={user} agent={agent} reason={reason}')
+
+
+def record_oauth_use(user, client_id, row, sign_in, now):
+    '''Creates the OAuth agent's row on first use, and otherwise keeps its
+    sign-in time, sessions and last use current (the last at most once a
+    minute). `sign_in` is the token's (auth_time, origin_jti). Best-effort,
+    like record_use: the row is a summary for the owner, and a failed write
+    never refuses a request.'''
+    try:
+        if row is None:
+            create_oauth_row(user, client_id, sign_in, now)
+        else:
+            refresh_oauth_row(user, client_id, row, sign_in, now)
+    except Exception:  # pylint: disable=broad-exception-caught
+        pass
+
+
+def create_oauth_row(user, client_id, sign_in, now):
+    '''Writes the row for an OAuth agent seen for the first time.'''
+    auth_time, session = sign_in
+    item = {
+        'user': user,
+        'sk': oauth_sk(client_id),
+        'label': DEFAULT_OAUTH_LABEL,
+        'access': DEFAULT_OAUTH_ACCESS,
+        'created_at': now,
+        'connected_at': auth_time if auth_time is not None else now,
+        'last_used_at': now,
+    }
+    if session is not None:
+        item['sessions'] = {session}
+    access_table().put_item(Item=item, ConditionExpression='attribute_not_exists(sk)')
+    print(f'[authorize_agent] recorded oauth agent user={user} client={client_id}')
+
+
+def refresh_oauth_row(user, client_id, row, sign_in, now):
+    '''Updates a known OAuth agent's row when this token brings a newer
+    sign-in, a new session, or a last use more than a minute after the
+    recorded one; otherwise writes nothing.'''
+    auth_time, session = sign_in
+    connected_at = row.get('connected_at')
+    newer_sign_in = auth_time is not None and (
+        connected_at is None or auth_time > int(connected_at))
+    new_session = session is not None and session not in (row.get('sessions') or set())
+    last_used = row.get('last_used_at')
+    stale = last_used is None or int(last_used) < now - LAST_USED_RESOLUTION_SECONDS
+    if not (newer_sign_in or new_session or stale):
+        return
+    names = {'#lu': 'last_used_at'}
+    values = {':now': now}
+    update = 'SET #lu = :now'
+    if newer_sign_in:
+        names['#ca'] = 'connected_at'
+        values[':auth'] = auth_time
+        update += ', #ca = :auth'
+    if new_session:
+        names['#s'] = 'sessions'
+        values[':session'] = {session}
+        update += ' ADD #s :session'
+    elif newer_sign_in and session is not None:
+        # A known session whose auth_time moved: Cognito did not keep
+        # auth_time across a refresh. Removal still holds through
+        # revoked_sessions, but say so, since revoked_before then cannot.
+        print(f'[authorize_agent] auth_time moved within a session '
+              f'user={user} client={client_id}')
+    access_table().update_item(
+        Key={'user': user, 'sk': oauth_sk(client_id)},
+        UpdateExpression=update,
+        ConditionExpression='attribute_exists(sk)',
+        ExpressionAttributeNames=names,
+        ExpressionAttributeValues=values,
+    )
 
 
 def allow(event, principal, context):

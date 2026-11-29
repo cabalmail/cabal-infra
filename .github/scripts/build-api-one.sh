@@ -75,6 +75,13 @@ fi
 if grep -qE '^[[:space:]]*(from|import)[[:space:]]+agent_grants' function.py 2>/dev/null; then
   cp ../_shared/agent_grants.py ./build/agent_grants.py
 fi
+# The agent access settings endpoints and the /mcp authorizer share
+# agent_access (the per-user switch and the OAuth agent rows in
+# cabal-agent-access); it imports agent_grants, so that ships with it.
+if grep -qE '^[[:space:]]*(from|import)[[:space:]]+agent_access' function.py 2>/dev/null; then
+  cp ../_shared/agent_access.py ./build/agent_access.py
+  cp ../_shared/agent_grants.py ./build/agent_grants.py
+fi
 # The /mcp authorizer verifies Cognito access tokens from the MCP OAuth
 # sign-in through agent_oauth; stdlib only, like agent_grants.py.
 if grep -qE '^[[:space:]]*(from|import)[[:space:]]+agent_oauth' function.py 2>/dev/null; then

@@ -569,6 +569,41 @@ locals {
       cache     = false
       cache_ttl = 0
     },
+    # Agent access settings (docs/1.x/agent-access-settings-plan.md): the
+    # owner's on/off switch for /mcp and the list of agents (minted tokens
+    # and OAuth sign-ins) with rename and remove. DynamoDB only.
+    get_agent_access = {
+      runtime = "python3.13"
+
+      method    = "GET"
+      memory    = 128
+      cache     = false
+      cache_ttl = 0
+    },
+    set_agent_access = {
+      runtime = "python3.13"
+
+      method    = "POST"
+      memory    = 128
+      cache     = false
+      cache_ttl = 0
+    },
+    update_agent = {
+      runtime = "python3.13"
+
+      method    = "POST"
+      memory    = 128
+      cache     = false
+      cache_ttl = 0
+    },
+    revoke_agent = {
+      runtime = "python3.13"
+
+      method    = "POST"
+      memory    = 128
+      cache     = false
+      cache_ttl = 0
+    },
     push_envelope = {
       runtime = "python3.13"
 

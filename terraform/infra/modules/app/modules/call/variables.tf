@@ -139,3 +139,9 @@ variable "agent_grants_access" {
   default     = false
   description = "Grant this endpoint GetItem/PutItem/Query/UpdateItem on cabal-agent-grants and its user-index (docs/1.x/agent-mail-access-plan.md, Phase A). Set for the *_agent_grant(s) endpoints only."
 }
+
+variable "agent_access_table_access" {
+  type        = bool
+  default     = false
+  description = "Grant this endpoint GetItem/PutItem/Query/UpdateItem on cabal-agent-access (docs/1.x/agent-access-settings-plan.md). Set for the agent access settings endpoints only."
+}
