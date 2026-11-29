@@ -94,13 +94,13 @@ final class PendingSnapshotFiles {
         return true
     }
 
-    /// Stops waiting for a file that can neither be read nor deleted, for
-    /// as long as this process runs, so its folder is not left without a
-    /// saved list for good. Its rows answer from here on.
+    /// Stops waiting for a file that cannot be read, for as long as this
+    /// process runs, so its folder is not left without a saved list. Its
+    /// rows answer from here on, and the next launch tries the file again.
     func giveUp(on folder: String) {
         guard let url = url(for: folder), names?.remove(url.lastPathComponent) != nil else { return }
         CabalmailLog.warn(
-            "MailStore", "a snapshot file can be neither read nor deleted; its folder is answered without it"
+            "MailStore", "a snapshot file cannot be read; its folder is answered without it until the next launch"
         )
     }
 

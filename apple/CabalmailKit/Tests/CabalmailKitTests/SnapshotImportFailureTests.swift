@@ -3,7 +3,7 @@ import XCTest
 
 /// A snapshot file that cannot be read, and an import SQLite refuses: the
 /// failure is that call's, the file and the rows stay as they were, and no
-/// folder is left without a saved list for good.
+/// folder is left without a saved list.
 final class SnapshotImportFailureTests: SnapshotImportTestCase {
     /// The folder is not answered from its older rows meanwhile, and the
     /// file comes in once it can be read.
@@ -27,25 +27,33 @@ final class SnapshotImportFailureTests: SnapshotImportTestCase {
         XCTAssertFalse(fileExists(for: "INBOX"))
     }
 
-    /// What the server just sent is newer than the file and than the rows,
-    /// so a merge does not wait for a file that cannot be read: the file
-    /// goes, the rows it would have replaced go, and the merge is the list.
-    func testAMergeIntoAFolderWhoseFileCannotBeReadDeletesItAndStartsTheFolderAgain() async throws {
+    /// A merge does not wait for a file that cannot be read, and does not
+    /// throw it away either: a device still locked after a restart cannot
+    /// read a file that is perfectly good. The file is passed over for this
+    /// launch, the merge lands on the rows as they are, and the next launch
+    /// imports the file.
+    func testAMergeIntoAFolderWhoseFileCannotBeReadPassesItOverUntilTheNextLaunch() async throws {
         try await thisBuildSaves([1, 2], in: "INBOX")
         try await olderBuildSaves([8, 9], in: "INBOX")
         try setPermissions(0o000, of: file(for: "INBOX"))
-        let cache = try makeCache()
+        let store = try MailStore(directory: directory)
+        let cache = try makeCache(store: store)
 
         try await cache.merge(envelopes: [envelope(7)], uidValidity: 7, uidNext: 8, into: "INBOX")
 
         let now = await uids("INBOX", in: cache)
-        XCTAssertEqual(now, [7])
+        XCTAssertEqual(now, [1, 2, 7], "the rows were kept and the merge landed on them")
+        XCTAssertTrue(fileExists(for: "INBOX"), "it is still there for the next launch")
+
+        store.close()
+        try setPermissions(0o644, of: file(for: "INBOX"))
+        let relaunched = try makeCache()
+        let later = await uids("INBOX", in: relaunched)
+        XCTAssertEqual(later, [8, 9])
         XCTAssertFalse(fileExists(for: "INBOX"))
     }
 
-    /// A file that can be neither read nor deleted must not leave its
-    /// folder without a saved list for good: it is passed over until the
-    /// next launch, and the folder is answered from its rows.
+    /// The same when the file cannot be deleted either: nothing tries to.
     func testAFileThatCanBeNeitherReadNorDeletedIsPassedOver() async throws {
         try await thisBuildSaves([1, 2], in: "INBOX")
         try await olderBuildSaves([8, 9], in: "INBOX")

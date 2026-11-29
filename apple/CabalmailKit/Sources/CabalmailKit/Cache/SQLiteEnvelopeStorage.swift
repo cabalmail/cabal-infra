@@ -71,10 +71,8 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
         into folder: String
     ) throws -> Bool {
         guard !isClosed else { throw MailStoreError.closed }
-        let startsEmpty = try bringIn(folder, replacing: true)
+        try bringIn(folder, replacing: true)
         return try write { database -> Bool in
-            // The rows of a folder whose newer file was thrown away unread.
-            if startsEmpty { try EnvelopeRows.forget(folder, in: database) }
             let existing = try EnvelopeRows.state(of: folder, in: database)
             let uidValidityChanged = existing.map { $0.uidValidity != uidValidity } ?? false
             // A renumbered folder keeps nothing: its rows and its record go
@@ -205,37 +203,32 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
     /// the failure is this call's, not a reason to lose every folder.
     ///
     /// A file that cannot be read throws as well, unless `replacing`: the
-    /// caller is about to write what the server just sent, which is newer
-    /// than the file and than the rows. Then the file is deleted unread and
-    /// the answer is true: the caller clears the folder's rows in its own
-    /// transaction before it writes. A file that cannot be deleted either
-    /// is given up on until the next launch, so that no folder is left
-    /// without a saved list for good.
-    @discardableResult
-    private func bringIn(_ folder: String, replacing: Bool) throws -> Bool {
-        guard pending.isWaiting(for: folder) else { return false }
+    /// caller is about to write what the server just sent and does not
+    /// wait for it. The file is then passed over until the next launch,
+    /// which tries it again, and the write lands on the rows as they are.
+    /// It is not deleted and the rows are not cleared: a device still
+    /// locked after a restart cannot read a file that is perfectly good,
+    /// and a merge then must not cost the folder its saved list.
+    private func bringIn(_ folder: String, replacing: Bool) throws {
+        guard pending.isWaiting(for: folder) else { return }
         guard !isClosed else { throw MailStoreError.closed }
         switch pending.contents(for: folder) {
         case .none:
-            return false
+            return
         case .snapshot(let snapshot):
             try write { database in
                 try EnvelopeRows.forget(folder, in: database)
                 try EnvelopeRows.replace(folder, with: snapshot, in: database)
             }
             pending.finish(folder)
-            return false
         case .undecodable:
             try write { database in
                 try EnvelopeRows.forget(folder, in: database)
             }
             pending.finish(folder)
-            return false
         case .unreadable(let error):
             guard replacing else { throw error }
-            if pending.discard(folder) { return true }
             pending.giveUp(on: folder)
-            return false
         }
     }
 }
