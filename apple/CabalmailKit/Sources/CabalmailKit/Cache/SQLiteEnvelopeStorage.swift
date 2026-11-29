@@ -171,14 +171,7 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
         if let undeleted = try store.reset() {
             failure = undeleted
             do {
-                try store.withDatabase { database in
-                    try database.transaction {
-                        try database.exec("DELETE FROM envelopes; DELETE FROM windows; DELETE FROM folders;")
-                    }
-                    // Neither runs inside a transaction.
-                    try database.exec("VACUUM")
-                    try database.exec("PRAGMA wal_checkpoint(TRUNCATE)")
-                }
+                try store.empty()
             } catch {
                 CabalmailLog.warn("MailStore", "\(MailStore.fileName) could be neither deleted nor emptied: \(error)")
             }
