@@ -16,9 +16,9 @@ import Foundation
 /// replaces the rows. Until it has been imported its folder is never
 /// answered from the rows.
 ///
-/// The directory is not looked at until it is asked about, and a directory
-/// that is not there counts as nothing to import only once the storage has
-/// said its store opened (`storeOpened()`). A process can start while the
+/// A directory that is there is listed when this is made. One that is not
+/// there counts as nothing to import only once the storage has said its
+/// store opened (`storeOpened()`), and is looked for again until then. A process can start while the
 /// device is still locked after a restart, and what the file system says
 /// then about a protected container is not to be relied on; a store that
 /// opened shows the container could be read. That rests on `mail.sqlite`
@@ -51,11 +51,13 @@ final class PendingSnapshotFiles {
     var isListed: Bool { names != nil }
 
     /// `directory` is where the files are, or nil for a storage that has
-    /// nothing to import. It is not read here.
+    /// nothing to import. Lists it if it is there, after sweeping the
+    /// files written under the names from before #1871.
     init(directory: URL?, fileManager: FileManager = .default) {
         self.directory = directory
         self.fileManager = fileManager
         if directory == nil { names = [] }
+        list()
     }
 
     /// The storage's store has opened, so the container can be read and a
