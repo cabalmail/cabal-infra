@@ -75,6 +75,17 @@ extension CabalmailClient {
         }
     }
 
+    /// Records a flag change the server has confirmed in the offline
+    /// envelope cache, folder by folder, so the saved lists show it whether
+    /// or not a list holds those rows. Best effort, like every cache write
+    /// made after an answer: the next refresh of the folder brings the flag
+    /// anyway.
+    public func recordFlagChange(_ flag: Flag, added: Bool, on refs: [MessageRef]) async {
+        for (folder, group) in Dictionary(grouping: refs, by: \.folder) {
+            try? await envelopeCache.setFlag(flag, added: added, on: group, in: folder)
+        }
+    }
+
     /// The folder's UIDVALIDITY for forgetting a body: its snapshot's, the
     /// one it last reported, or a STATUS's; nil when none answers.
     private func uidValidityForForgetting(folder: String, snapshot: UInt32?) async -> UInt32? {

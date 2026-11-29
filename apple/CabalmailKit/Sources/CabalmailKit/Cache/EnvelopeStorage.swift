@@ -42,6 +42,11 @@ protocol EnvelopeStorage: AnyObject {
     /// it changed, as they now are.
     func markAllSeen(folder: String) throws -> [Envelope]
 
+    /// Adds or removes `flag` on the saved envelopes `refs` name in the
+    /// folder (`EnvelopeCache.setFlag`) and answers the ones it changed, as
+    /// they now are.
+    func setFlag(_ flag: Flag, added: Bool, on refs: [MessageRef], in folder: String) throws -> [Envelope]
+
     /// Drops `uids` from the folder. Answers whether any of them was there.
     func remove(uids: [UInt32], folder: String) throws -> Bool
 
@@ -149,6 +154,29 @@ final class JSONEnvelopeStorage: EnvelopeStorage {
         return changed
     }
 
+    func setFlag(_ flag: Flag, added: Bool, on refs: [MessageRef], in folder: String) throws -> [Envelope] {
+        guard let existing = snapshot(for: folder) else { return [] }
+        var envelopes = existing.envelopes
+        var changed: [Envelope] = []
+        for ref in refs where !ref.conflicts(withUIDValidity: existing.uidValidity) {
+            guard let flipped = envelopes[ref.uid]?.settingFlag(flag, added: added) else { continue }
+            envelopes[ref.uid] = flipped
+            changed.append(flipped)
+        }
+        guard !changed.isEmpty else { return [] }
+        try store(
+            EnvelopeCache.Snapshot(
+                uidValidity: existing.uidValidity,
+                uidNext: existing.uidNext,
+                envelopes: envelopes,
+                // The same rows, with a flag changed.
+                window: existing.window
+            ),
+            for: folder
+        )
+        return changed
+    }
+
     func remove(uids: [UInt32], folder: String) throws -> Bool {
         guard let existing = snapshot(for: folder) else { return false }
         var envelopes = existing.envelopes
@@ -207,5 +235,15 @@ final class JSONEnvelopeStorage: EnvelopeStorage {
             guard !FolderCacheName.isCurrent(base: base) else { continue }
             try? fileManager.removeItem(at: directory.appendingPathComponent(name))
         }
+    }
+}
+
+extension Envelope {
+    /// A copy with `flag` added or removed, or nil when it already is as
+    /// asked: what a storage writes for a flag change, and whether it has
+    /// anything to write.
+    func settingFlag(_ flag: Flag, added: Bool) -> Envelope? {
+        guard flags.contains(flag) != added else { return nil }
+        return withFlags(added ? flags.union([flag]) : flags.subtracting([flag]))
     }
 }

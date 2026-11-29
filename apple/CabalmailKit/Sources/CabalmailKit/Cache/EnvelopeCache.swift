@@ -251,6 +251,23 @@ public actor EnvelopeCache {
         emit(.upserted(envelopes: changed, folder: folder))
     }
 
+    /// Adds or removes `flag` on the envelopes `refs` name in the folder's
+    /// snapshot, as the server just did: a flag change made from search,
+    /// the Flagged view, a reader or a reply is then in the folder's saved
+    /// list whether or not a list has those rows loaded
+    /// (`docs/1.x/post-wave-3/sqlite-mail-store.md`, PR 2.4). Reports only
+    /// the envelopes it changed.
+    ///
+    /// A message with no saved envelope gets none, and a folder with no
+    /// snapshot stays without one. A ref made under another UIDVALIDITY
+    /// than the snapshot's is passed over: its UID may name a different
+    /// message now.
+    public func setFlag(_ flag: Flag, added: Bool, on refs: [MessageRef], in folder: String) throws {
+        let changed = try storage.setFlag(flag, added: added, on: refs.filter { $0.folder == folder }, in: folder)
+        guard !changed.isEmpty else { return }
+        emit(.upserted(envelopes: changed, folder: folder))
+    }
+
     /// Drops the given UIDs from the folder's on-disk snapshot. Called by
     /// the view model after a successful `UID MOVE` so the cached mirror
     /// doesn't keep pointing at a message the server no longer has in this
