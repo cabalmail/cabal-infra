@@ -1,14 +1,13 @@
-import Synchronization
 import XCTest
 @testable import CabalmailKit
 
-/// `MailStore` and the storage `EnvelopeCache` keeps in it: `mail.sqlite`
-/// as a cache that is dropped and started again when it cannot be used, and
-/// what the SQLite storage does that the JSON files could not show. What
-/// the two storages have in common is `EnvelopeCacheSQLiteStorageTests`.
+/// The storage `EnvelopeCache` keeps in `mail.sqlite`: what it does that
+/// the JSON files could not show. What the two storages have in common is
+/// the four `EnvelopeCache` suites, which run over both
+/// (`EnvelopeCacheJSONStorageTests.swift`); how the file is opened, kept
+/// and dropped is `MailStoreOpenTests`.
 final class MailStoreTests: XCTestCase {
     private var directory: URL!
-    private var file: URL { MailStore.fileURL(in: directory) }
 
     override func setUpWithError() throws {
         directory = FileManager.default.temporaryDirectory
@@ -19,8 +18,6 @@ final class MailStoreTests: XCTestCase {
     override func tearDown() {
         try? FileManager.default.removeItem(at: directory)
     }
-
-    private struct Refused: Error {}
 
     private func envelope(_ uid: UInt32, flags: Set<Flag> = []) -> Envelope {
         Envelope(uid: uid, subject: "Message \(uid)", flags: flags)
@@ -33,105 +30,6 @@ final class MailStoreTests: XCTestCase {
     /// One number from the store's file, on the store's own connection.
     private func count(_ sql: String, in store: MailStore) throws -> Int {
         try store.withDatabase { try $0.rows(sql).first?.int(0) ?? 0 }
-    }
-
-    /// A cache with one saved folder, closed again, so the file has rows.
-    private func seedOneFolder() async throws {
-        let store = try MailStore(directory: directory)
-        let cache = EnvelopeCache(store: store)
-        try await cache.merge(envelopes: [envelope(1)], uidValidity: 7, uidNext: 2, into: "INBOX")
-        store.close()
-    }
-
-    // MARK: - The file
-
-    func testANewFileIsAtThisBuildsSchemaWithItsTables() throws {
-        let store = try MailStore(directory: directory)
-
-        let version = try store.withDatabase { try $0.userVersion() }
-        let tables = try store.withDatabase {
-            try $0.rows("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map { $0.string(0) }
-        }
-        XCTAssertEqual(version, MailStore.schemaVersion)
-        XCTAssertEqual(MailStore.migrator.version, MailStore.schemaVersion)
-        XCTAssertEqual(tables, ["envelopes", "folders", "windows"])
-    }
-
-    func testRowsSurviveAReopen() async throws {
-        try await seedOneFolder()
-
-        let reopened = EnvelopeCache(store: try MailStore.openRecovering(directory: directory))
-        let snapshot = await reopened.snapshot(for: "INBOX")
-        XCTAssertEqual(snapshot?.uidValidity, 7)
-        XCTAssertEqual(snapshot?.uidNext, 2)
-        XCTAssertEqual(snapshot?.envelopes[1]?.subject, "Message 1")
-    }
-
-    /// A build older than the one that wrote the file would misread it, so
-    /// it starts again: the file is a cache, and the next refresh fills it.
-    func testAFileFromANewerSchemaIsDroppedAndStartedAgain() async throws {
-        try await seedOneFolder()
-        let raw = try SQLiteDatabase(path: file.path, existing: true)
-        try raw.setUserVersion(MailStore.schemaVersion + 1)
-        raw.close()
-
-        XCTAssertThrowsError(try MailStore(directory: directory), "opened plainly, a newer file is refused")
-
-        let store = try MailStore.openRecovering(directory: directory)
-        let version = try store.withDatabase { try $0.userVersion() }
-        let snapshot = await EnvelopeCache(store: store).snapshot(for: "INBOX")
-        XCTAssertEqual(version, MailStore.schemaVersion)
-        XCTAssertNil(snapshot, "the new file is empty")
-    }
-
-    func testADamagedFileIsDroppedAndStartedAgain() async throws {
-        try Data("this is not a database, and is longer than a header".utf8).write(to: file)
-
-        XCTAssertThrowsError(try MailStore(directory: directory))
-
-        let cache = EnvelopeCache(store: try MailStore.openRecovering(directory: directory))
-        try await cache.merge(envelopes: [envelope(1)], uidValidity: 7, uidNext: 2, into: "INBOX")
-        let uids = await cache.snapshot(for: "INBOX").map { Set($0.envelopes.keys) }
-        XCTAssertEqual(uids, [1], "and the new file is usable")
-    }
-
-    /// The drop is tried once. A file that fails again after it is an
-    /// error for whoever opened the store, not a loop.
-    func testAFileThatFailsAgainAfterTheDropIsAnError() throws {
-        let attempts = Attempts()
-        let failing = SchemaMigrator(name: "mail.sqlite", steps: [
-            SchemaMigrator.Step { _ in
-                attempts.count()
-                throw Refused()
-            },
-        ])
-
-        XCTAssertThrowsError(try MailStore.openRecovering(directory: directory, migrator: failing)) { error in
-            XCTAssertTrue(error is Refused, "the second failure is what is thrown, got \(error)")
-        }
-        XCTAssertEqual(attempts.total, 2, "one open, one more after the drop, and no third")
-    }
-
-    /// The side files go with the file: a write-ahead log left behind would
-    /// be read as the next file's.
-    func testDroppingTheFileTakesItsSideFiles() throws {
-        for suffix in ["", "-wal", "-shm"] {
-            try Data("x".utf8).write(to: URL(fileURLWithPath: file.path + suffix))
-        }
-
-        try MailStore.drop(in: directory)
-
-        let left = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-        XCTAssertEqual(left, [])
-    }
-
-    func testAClosedStoreRefusesItsConnection() throws {
-        let store = try MailStore(directory: directory)
-        store.close()
-
-        XCTAssertThrowsError(try store.withDatabase { try $0.userVersion() }) { error in
-            guard case MailStoreError.closed = error else { return XCTFail("expected closed, got \(error)") }
-        }
     }
 
     // MARK: - The envelope storage
@@ -291,11 +189,4 @@ final class MailStoreTests: XCTestCase {
         XCTAssertEqual(after, [1, 2], "the switch fires once, and the store goes on working")
     }
     #endif
-}
-
-/// Counts a migration step's runs from inside its `@Sendable` closure.
-private final class Attempts: Sendable {
-    private let runs = Mutex(0)
-    var total: Int { runs.withLock { $0 } }
-    func count() { runs.withLock { $0 += 1 } }
 }

@@ -17,7 +17,8 @@ final class FolderCacheCollisionTests: XCTestCase {
     }
 
     func testEachFolderKeepsItsOwnEnvelopeSnapshot() async throws {
-        let cache = try EnvelopeCache(directory: tempDir)
+        // The JSON files, which is where a folder's name became a file's.
+        let cache = try EnvelopeCache(jsonDirectory: tempDir)
         try await cache.merge(
             envelopes: [Envelope(uid: 1, subject: "Outbox test")],
             uidValidity: 1_784_161_201, uidNext: 2, into: "zzc/qq"

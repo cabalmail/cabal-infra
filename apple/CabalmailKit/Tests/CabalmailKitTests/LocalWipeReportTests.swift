@@ -53,6 +53,7 @@ final class LocalWipeReportTests: XCTestCase {
     func testAWipeWhoseMailCachesCannotBeRemovedSaysSoForEach() async throws {
         // One refusing manager each: a cache is an actor and keeps the one
         // it is handed.
+        try leaveASnapshotFileToImport()
         let client = try makeClient(
             envelopeCache: EnvelopeCache(
                 directory: root.appendingPathComponent("envelopes"), fileManager: RefusingFileManager(token: token)
@@ -169,6 +170,7 @@ final class LocalWipeReportTests: XCTestCase {
     // MARK: - The caches
 
     func testClearingAnEnvelopeCacheThatCannotBeRemovedThrowsAndLeavesItUsable() async throws {
+        try leaveASnapshotFileToImport()
         let cache = try EnvelopeCache(
             directory: root.appendingPathComponent("envelopes"), fileManager: RefusingFileManager(token: token)
         )
@@ -235,6 +237,17 @@ final class LocalWipeReportTests: XCTestCase {
 
     private func wipeLines() -> [DebugLogStore.Entry] {
         DebugLogStore.shared.snapshot().filter { $0.category == WipeReport.category }
+    }
+
+    /// What an envelope cache has on disk that a file manager can refuse
+    /// to remove: the snapshot file of a folder an older build saved and
+    /// this one has not imported yet. Its rows are deleted through SQLite.
+    private func leaveASnapshotFileToImport() throws {
+        let directory = root.appendingPathComponent("envelopes")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(
+            to: directory.appendingPathComponent(JSONEnvelopeStorage.fileName(for: "Left by an older build"))
+        )
     }
 
     private func seedMail(in client: CabalmailClient) async throws {

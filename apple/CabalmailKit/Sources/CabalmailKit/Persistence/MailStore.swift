@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 /// An account's `mail.sqlite`: the envelopes, the per-folder state and the
 /// saved windows of its mail (`docs/1.x/post-wave-3/sqlite-mail-store.md`,
@@ -6,91 +7,272 @@ import Foundation
 /// `SQLiteEnvelopeStorage`.
 ///
 /// The file is a cache of server state and nothing else (the plan's design
-/// rule 1): everything in it is fetched again online. So a file that cannot
-/// be opened, cannot be migrated, or was written by a newer schema is
-/// deleted and started again (`openRecovering`), never set aside as the
-/// feed store's file is. That one also holds changes not yet sent.
+/// rule 1): everything in it is fetched again online. So a file that is
+/// damaged, cannot be migrated, or was written by a newer schema is deleted
+/// and started again, never set aside as the feed store's file is. That one
+/// also holds changes not yet sent.
 ///
-/// Not selected in production yet: the app still keeps its saved lists in
-/// JSON files, and nothing creates this file outside the tests.
+/// Deleting it still costs something: until the next refresh the account
+/// has no saved lists, and offline it has none at all. So the file goes
+/// only when a failure says something about the file (`dropsFile`). A
+/// device still locked after a restart, a full disk and a busy file say
+/// nothing about it, and the store is then unavailable instead: its calls
+/// throw, and a later one tries the open again.
+///
+/// It opens at its first use, not when it is made. A process can start
+/// while the file cannot be read yet, and must find its saved lists once
+/// it can; and nothing reads the disk while the account's stores are being
+/// handed out.
 ///
 /// One connection, behind a lock and with a synchronous API, rather than an
 /// actor: the caches that use it are actors whose writes must not suspend,
 /// so that closing one means no write of its is under way.
-/// `@unchecked Sendable` for the connection, which is not thread-safe by
-/// itself and is only ever touched while the lock is held.
+/// `@unchecked Sendable` for the connection and the state around it, which
+/// are only ever touched while the lock is held.
 final class MailStore: @unchecked Sendable {
     static let fileName = "mail.sqlite"
     static let schemaVersion = 1
 
     /// The schema, one step per version. A file from a newer build is
-    /// refused, and `openRecovering` then drops it.
+    /// dropped at the open.
     static let migrator = SchemaMigrator(name: fileName, steps: [.sql(MailSchema.version1)])
+
+    /// How long after an open that failed the next one is tried. Calls in
+    /// between fail at once with the same error.
+    static let defaultRetryInterval: TimeInterval = 1
 
     /// The directory the file is in: the account's.
     let directory: URL
+    private let migrator: SchemaMigrator
+    private let retryInterval: TimeInterval
+    private let busyTimeoutMilliseconds: Int32
+    /// What deletes the file for `reset()`.
+    private let fileManager: FileManager
     private let lock = NSLock()
-    private var database: SQLiteDatabase?
+
+    private enum State {
+        case unopened
+        case open(SQLiteDatabase)
+        case closed
+    }
+
+    private var state = State.unopened
+    /// The open that last failed: when, and with what.
+    private var lastFailure: (at: Date, error: Error)?
 
     /// Where an account's file is.
     static func fileURL(in directory: URL) -> URL {
         directory.appendingPathComponent(fileName)
     }
 
-    /// Opens the file in `directory`, creating both if need be, and brings
-    /// it to this build's schema. Throws when it cannot, leaving the file
-    /// as it found it. `migrator` is this build's unless a test passes one.
-    init(directory: URL, migrator: SchemaMigrator = MailStore.migrator) throws {
+    /// Beside the file when a statement found it damaged after a good open:
+    /// the next open drops the file. A connection in use is not swapped for
+    /// a new file under the caches that hold it.
+    static func damageMarkerURL(in directory: URL) -> URL {
+        directory.appendingPathComponent(fileName + ".damaged")
+    }
+
+    /// The store of the file in `directory`, which is created if need be.
+    /// The file itself is not opened or created until the first
+    /// `withDatabase`. `migrator`, `retryInterval`,
+    /// `busyTimeoutMilliseconds` and `fileManager` are this build's unless
+    /// a test passes others.
+    init(
+        directory: URL,
+        migrator: SchemaMigrator = MailStore.migrator,
+        retryInterval: TimeInterval = MailStore.defaultRetryInterval,
+        busyTimeoutMilliseconds: Int32 = SQLiteDatabase.defaultBusyTimeoutMilliseconds,
+        fileManager: FileManager = .default
+    ) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         self.directory = directory
-        let database = try SQLiteDatabase(path: Self.fileURL(in: directory).path)
-        try database.exec("PRAGMA journal_mode = WAL")
-        try database.exec("PRAGMA synchronous = NORMAL")
-        try migrator.migrate(database, newerSchema: .refuse)
-        self.database = database
+        self.migrator = migrator
+        self.retryInterval = retryInterval
+        self.busyTimeoutMilliseconds = busyTimeoutMilliseconds
+        self.fileManager = fileManager
     }
 
-    /// Opens the store, and when the file cannot be opened or migrated -
-    /// damaged, or written by a newer schema - deletes it and opens a new,
-    /// empty one, once. The drop is logged, so a soak can see that it
-    /// happened. Throws when the new file fails too, or the old one cannot
-    /// be removed: it does not try again.
-    static func openRecovering(directory: URL, migrator: SchemaMigrator = MailStore.migrator) throws -> MailStore {
-        do {
-            return try MailStore(directory: directory, migrator: migrator)
-        } catch {
-            CabalmailLog.warn("MailStore", "dropping \(fileName), which could not be opened: \(error)")
-            try drop(in: directory)
-        }
-        return try MailStore(directory: directory, migrator: migrator)
-    }
-
-    /// Deletes the file and its write-ahead log and shared-memory files.
-    /// One of those left behind would be read as the next file's.
-    static func drop(in directory: URL) throws {
-        let file = fileURL(in: directory)
-        for suffix in ["", "-wal", "-shm"] {
-            if let failure = WipeReport.remove(URL(fileURLWithPath: file.path + suffix), using: .default) {
-                throw failure
+    /// Runs `body` on the connection, with nothing else using it meanwhile,
+    /// opening the file first if it is not open. Throws
+    /// `MailStoreError.closed` once the store is closed, and the open's own
+    /// error while the file cannot be opened.
+    func withDatabase<Output>(_ body: (SQLiteDatabase) throws -> Output) throws -> Output {
+        try lock.withLock {
+            let database = try connection()
+            do {
+                return try body(database)
+            } catch {
+                markIfDamaged(by: database)
+                throw error
             }
         }
     }
 
-    /// Runs `body` on the connection, with nothing else using it meanwhile.
-    /// Throws `MailStoreError.closed` once the store is closed.
-    func withDatabase<Output>(_ body: (SQLiteDatabase) throws -> Output) throws -> Output {
-        try lock.withLock {
-            guard let database else { throw MailStoreError.closed }
-            return try body(database)
+    /// Closes the file for good, before its directory is removed. Returns
+    /// once no statement is running. A closed store never opens again.
+    func close() {
+        lock.withLock {
+            if case .open(let database) = state { database.close() }
+            state = .closed
         }
     }
 
-    /// Closes the file for good, before its directory is removed. Returns
-    /// once no statement is running.
-    func close() {
-        lock.withLock {
-            database?.close()
-            database = nil
+    /// For a cache being emptied in place, which must come back usable:
+    /// lets go of the connection and deletes the file, so the next use
+    /// starts a new one. Deleted and not only emptied, because rows deleted
+    /// from a file can stay in its free pages and its log, and the mail may
+    /// be another account's. Returns what kept the file from being deleted,
+    /// if anything did: the caller then empties its tables instead.
+    ///
+    /// The directory is made again if it has gone. Nothing else makes it
+    /// after `init`: a cache still held when its account's directory was
+    /// removed must not put it back by reading.
+    func reset() throws -> Error? {
+        try lock.withLock {
+            if case .closed = state { throw MailStoreError.closed }
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if case .open(let database) = state { database.close() }
+            state = .unopened
+            lastFailure = nil
+            do {
+                try Self.drop(in: directory, using: fileManager)
+                return nil
+            } catch {
+                return error
+            }
+        }
+    }
+
+    // MARK: - Opening
+
+    private func connection() throws -> SQLiteDatabase {
+        switch state {
+        case .open(let database):
+            return database
+        case .closed:
+            throw MailStoreError.closed
+        case .unopened:
+            if let lastFailure, Date().timeIntervalSince(lastFailure.at) < retryInterval {
+                throw lastFailure.error
+            }
+            do {
+                let database = try open()
+                state = .open(database)
+                lastFailure = nil
+                return database
+            } catch {
+                lastFailure = (Date(), error)
+                throw error
+            }
+        }
+    }
+
+    /// Opens the file, dropping it first when it is marked damaged and once
+    /// more when the open itself shows it cannot be used. A fresh file that
+    /// fails too is not dropped again: the error is thrown.
+    private func open() throws -> SQLiteDatabase {
+        if FileManager.default.fileExists(atPath: Self.damageMarkerURL(in: directory).path) {
+            guard Self.canRead(Self.fileURL(in: directory)) else {
+                throw CabalmailError.storage("\(Self.fileName) is marked damaged and cannot be read to confirm it")
+            }
+            CabalmailLog.warn("MailStore", "dropping \(Self.fileName), which a statement found damaged")
+            try Self.drop(in: directory)
+        }
+        switch attempt() {
+        case .opened(let database):
+            return database
+        case .failed(let error, dropsFile: false):
+            throw error
+        case .failed(let error, dropsFile: true):
+            CabalmailLog.warn("MailStore", "dropping \(Self.fileName), which could not be used: \(error)")
+            try Self.drop(in: directory)
+        }
+        switch attempt() {
+        case .opened(let database): return database
+        case .failed(let error, _): throw error
+        }
+    }
+
+    private enum Opening {
+        case opened(SQLiteDatabase)
+        case failed(Error, dropsFile: Bool)
+    }
+
+    private func attempt() -> Opening {
+        let file = Self.fileURL(in: directory)
+        let database: SQLiteDatabase
+        do {
+            // Opening does not read the file, so a failure here is about
+            // the path, not about what is in it.
+            database = try SQLiteDatabase(path: file.path, busyTimeoutMilliseconds: busyTimeoutMilliseconds)
+        } catch {
+            return .failed(error, dropsFile: false)
+        }
+        do {
+            try database.exec("PRAGMA journal_mode = WAL")
+            try database.exec("PRAGMA synchronous = NORMAL")
+            let found = try database.userVersion()
+            guard found >= 0, found <= migrator.version else {
+                database.close()
+                return .failed(
+                    CabalmailError.storage(
+                        "\(Self.fileName) schema \(found) is not one this build's \(migrator.version) can use"
+                    ),
+                    dropsFile: true
+                )
+            }
+            try migrator.migrate(database, newerSchema: .refuse)
+            return .opened(database)
+        } catch {
+            let code = database.takeFailureCode()
+            database.close()
+            return .failed(error, dropsFile: Self.dropsFile(code: code, file: file))
+        }
+    }
+
+    /// SQLite's verdicts that are about the file: it is not a database or
+    /// is malformed (`SQLITE_NOTADB`, `SQLITE_CORRUPT`), or its contents
+    /// contradict a statement the schema needs (`SQLITE_ERROR`,
+    /// `SQLITE_SCHEMA`, `SQLITE_CONSTRAINT`, `SQLITE_MISMATCH`). Everything
+    /// else, busy, locked, full, I/O, permission, memory and whatever is
+    /// not listed, says nothing about it.
+    private static let codesAboutTheFile: Set<Int32> = [
+        SQLITE_NOTADB, SQLITE_CORRUPT, SQLITE_ERROR, SQLITE_SCHEMA, SQLITE_CONSTRAINT, SQLITE_MISMATCH,
+    ]
+
+    /// Whether a failure with `code` means the file should be deleted. Only
+    /// when its bytes can be read at all: a file that cannot be read is out
+    /// of reach, whatever SQLite made of reading it.
+    private static func dropsFile(code: Int32?, file: URL) -> Bool {
+        guard let code, codesAboutTheFile.contains(code) else { return false }
+        return canRead(file)
+    }
+
+    private static func canRead(_ file: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 16)) != nil
+    }
+
+    /// A statement that failed because the file is damaged marks it, for
+    /// the next open to drop.
+    private func markIfDamaged(by database: SQLiteDatabase) {
+        guard let code = database.takeFailureCode(), code == SQLITE_CORRUPT || code == SQLITE_NOTADB else { return }
+        let marker = Self.damageMarkerURL(in: directory)
+        guard !FileManager.default.fileExists(atPath: marker.path) else { return }
+        CabalmailLog.warn("MailStore", "\(Self.fileName) is damaged (SQLite \(code)); the next open drops it")
+        FileManager.default.createFile(atPath: marker.path, contents: nil)
+    }
+
+    /// Deletes the file, its write-ahead log and shared-memory files, and
+    /// the damage marker. A side file left behind would be read as the next
+    /// file's.
+    static func drop(in directory: URL, using fileManager: FileManager = .default) throws {
+        let file = fileURL(in: directory)
+        for suffix in ["", "-wal", "-shm", ".damaged"] {
+            if let failure = WipeReport.remove(URL(fileURLWithPath: file.path + suffix), using: fileManager) {
+                throw failure
+            }
         }
     }
 }

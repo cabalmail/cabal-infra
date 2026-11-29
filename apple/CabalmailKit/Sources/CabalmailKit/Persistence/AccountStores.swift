@@ -5,8 +5,9 @@ import Synchronization
 /// the app's cache root, `accounts/<AccountIdentity.directoryName>/`
 /// (`docs/1.x/post-wave-3/sqlite-mail-store.md`, Phase 1).
 ///
-/// Inside it are the saved message lists (`envelopes/`), the message bodies
-/// (`bodies/`) and the folder list and counts (`folders/`). The outbox, the
+/// Inside it are the saved message lists (`mail.sqlite`; `envelopes/` holds
+/// the JSON files of a build from before it until they are imported), the
+/// message bodies (`bodies/`) and the folder list and counts (`folders/`). The outbox, the
 /// drafts, the address list and the feed store stay in the root, shared by
 /// whoever is signed in and emptied at sign-out as before; the address list
 /// is meant to follow in a later phase.
@@ -61,16 +62,27 @@ enum MailStoreError: Error {
 /// The mail caches a client reads and writes and the Spotlight indexer fed
 /// from them: the stores every client of one account shares.
 struct MailStores: Sendable {
+    /// The account's `mail.sqlite`, which the envelope cache reads and
+    /// writes. One connection for every client that shares these stores.
+    let mailStore: MailStore
     let envelopeCache: EnvelopeCache
     let bodyCache: MessageBodyCache
     let folderStateCache: FolderStateCache
     let spotlightIndexer: SpotlightIndexer?
 
-    /// Opens the three caches as subdirectories of `directory`.
+    /// Opens the caches in `directory`: `mail.sqlite` for the message
+    /// lists, and the bodies and the folder state as subdirectories. The
+    /// lists an older build saved as JSON in `envelopes/` are imported as
+    /// their folders are first used. Nothing reads `mail.sqlite` here: it
+    /// opens at the cache's first call.
     /// `searchableIndex` stands in for the device's Spotlight index, which
     /// is what the indexer gets without one where there is Core Spotlight.
     init(directory: URL, bodyCacheCapacityBytes: UInt64, searchableIndex: SearchableIndexing?) throws {
-        envelopeCache = try EnvelopeCache(directory: directory.appendingPathComponent("envelopes"))
+        let mailStore = try MailStore(directory: directory)
+        self.mailStore = mailStore
+        envelopeCache = EnvelopeCache(
+            store: mailStore, importingFrom: directory.appendingPathComponent(Self.legacyEnvelopesName)
+        )
         bodyCache = try MessageBodyCache(
             directory: directory.appendingPathComponent("bodies"),
             capacityBytes: bodyCacheCapacityBytes
@@ -83,6 +95,9 @@ struct MailStores: Sendable {
         #endif
     }
 
+    /// Where builds before `mail.sqlite` kept a JSON file per folder.
+    static let legacyEnvelopesName = "envelopes"
+
     /// Ends the stores for good, before their directory is removed: nothing
     /// more is indexed, and no cache writes again, so a client still held
     /// cannot put the account's mail back on disk. Returns once no write is
@@ -92,6 +107,7 @@ struct MailStores: Sendable {
         await envelopeCache.close()
         await bodyCache.close()
         await folderStateCache.close()
+        mailStore.close()
     }
 
     /// Feeds the indexer from the envelope cache's change stream, and from
@@ -123,8 +139,9 @@ struct MailStores: Sendable {
 ///
 /// An account's stores are kept while a client holds a lease on them. A
 /// client gives its lease up when it is shut down (or deallocated), and the
-/// last one to go takes the Spotlight feed with it; the next client of that
-/// account then opens stores afresh.
+/// last one to go takes the Spotlight feed with it and closes the
+/// account's `mail.sqlite`; the next client of that account then opens
+/// stores afresh.
 ///
 /// Stores whose directory is removed are retired at once, whoever still
 /// holds a lease: at the account's sign-out (`AccountStoreLease
@@ -209,6 +226,10 @@ final class AccountStoreRegistry: Sendable {
             }
             entries[key] = nil
             entry.spotlightFeed?.cancel()
+            // One file, one connection: the account's next client opens
+            // stores of its own, and must not find this one still on the
+            // file. Whoever still holds these caches gets `closed` from them.
+            entry.stores.mailStore.close()
             guard removingNewDirectory, entry.isNew else { return }
             if let error = WipeReport.remove(entry.directory, using: .default) {
                 CabalmailLog.warn("AccountDirectory", "an unfinished sign-in's directory was not removed: \(error)")

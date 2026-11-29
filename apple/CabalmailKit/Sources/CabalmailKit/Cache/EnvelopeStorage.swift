@@ -1,9 +1,9 @@
 import Foundation
 
-/// Where `EnvelopeCache` keeps its folders: the JSON file per folder the
-/// app ships with today (`JSONEnvelopeStorage`), or `mail.sqlite`
-/// (`SQLiteEnvelopeStorage`), which is built and tested but not yet what
-/// production selects (`docs/1.x/post-wave-3/sqlite-mail-store.md`,
+/// Where `EnvelopeCache` keeps its folders: `mail.sqlite`
+/// (`SQLiteEnvelopeStorage`), which is what the apps use, or the JSON file
+/// per folder they used before it (`JSONEnvelopeStorage`), which nothing
+/// that ships selects any more (`docs/1.x/post-wave-3/sqlite-mail-store.md`,
 /// Phase 2).
 ///
 /// The seam is at the cache's operations, not at "read a folder, write a
@@ -56,7 +56,10 @@ protocol EnvelopeStorage: AnyObject {
 }
 
 /// One JSON file per folder, rewritten whole by every write: the storage
-/// `EnvelopeCache` has always had, moved here unchanged.
+/// `EnvelopeCache` had before `mail.sqlite`. Kept because it is the code
+/// older builds run: the import's tests write their fixtures with it, and
+/// the suites that pinned its behaviour still run against it. Its file
+/// names are what `PendingSnapshotFiles` looks for.
 final class JSONEnvelopeStorage: EnvelopeStorage {
     private let directory: URL
     private let fileManager: FileManager
@@ -179,15 +182,17 @@ final class JSONEnvelopeStorage: EnvelopeStorage {
         return failure
     }
 
-    private static let fileSuffix = ".envelopes.json"
+    static let fileSuffix = ".envelopes.json"
+
+    /// One path component per folder, and a different one for every
+    /// distinct folder: the old collapse of `/` and `.` into `_` gave `a/b`
+    /// and `a_b` the same file (#1871, `FolderCacheName`).
+    static func fileName(for folder: String) -> String {
+        FolderCacheName.component(for: folder) + fileSuffix
+    }
 
     private func fileURL(for folder: String) -> URL {
-        // One path component per folder, and a different one for every
-        // distinct folder: the old collapse of `/` and `.` into `_` gave
-        // `a/b` and `a_b` the same file (#1871, `FolderCacheName`).
-        directory.appendingPathComponent(
-            FolderCacheName.component(for: folder) + Self.fileSuffix
-        )
+        directory.appendingPathComponent(Self.fileName(for: folder))
     }
 
     /// Drops snapshots written under the pre-#1871 names, once, at open.
@@ -195,7 +200,7 @@ final class JSONEnvelopeStorage: EnvelopeStorage {
     /// They cannot be renamed: the old name does not say which folder wrote
     /// it, which is the defect. A snapshot is rebuilt from the server on the
     /// next online visit, so dropping is the whole migration.
-    private static func removeLegacySnapshots(in directory: URL, using fileManager: FileManager) {
+    static func removeLegacySnapshots(in directory: URL, using fileManager: FileManager) {
         let names = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
         for name in names where name.hasSuffix(fileSuffix) {
             let base = String(name.dropLast(fileSuffix.count))
