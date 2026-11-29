@@ -32,6 +32,14 @@ enum EnvelopeRows {
         )
     }
 
+    /// The folder's saved envelope for `uid`; nil when it has none, or has
+    /// one this build cannot read.
+    static func envelope(_ uid: UInt32, of folder: String, in database: SQLiteDatabase) throws -> Envelope? {
+        try database.rows(
+            "SELECT json FROM envelopes WHERE folder = ? AND uid = ?", [.text(folder), .integer(Int64(uid))]
+        ).first.flatMap { try? JSONDecoder().decode(Envelope.self, from: $0.data(0)) }
+    }
+
     /// The folder's envelopes and window record, not its `folders` row.
     static func deleteRows(of folder: String, in database: SQLiteDatabase) throws {
         try database.run("DELETE FROM envelopes WHERE folder = ?", [.text(folder)])

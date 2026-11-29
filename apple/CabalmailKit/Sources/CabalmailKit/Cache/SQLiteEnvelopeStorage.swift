@@ -121,6 +121,33 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
         }
     }
 
+    /// A UID with no row is left without one: there is no envelope to put
+    /// in it. A ref made under another UIDVALIDITY than the folder's is
+    /// passed over, since its UID may name a different message now; the
+    /// check is made in the transaction that writes.
+    func setFlag(_ flag: Flag, added: Bool, on refs: [MessageRef], in folder: String) throws -> [Envelope] {
+        guard !refs.isEmpty else { return [] }
+        try bringIn(folder, replacing: false)
+        return try write { database -> [Envelope] in
+            guard let state = try EnvelopeRows.state(of: folder, in: database) else { return [] }
+            var changed: [Envelope] = []
+            for ref in refs where !ref.conflicts(withUIDValidity: state.uidValidity) {
+                guard let envelope = try EnvelopeRows.envelope(ref.uid, of: folder, in: database),
+                      let flipped = envelope.settingFlag(flag, added: added) else { continue }
+                changed.append(flipped)
+            }
+            guard !changed.isEmpty else { return [] }
+            guard !self.isClosed else { throw MailStoreError.closed }
+            // The same rows, with a flag changed, so the window record is
+            // left as it is. The upsert writes the `seen` and `flagged`
+            // columns and the envelope together.
+            for envelope in changed {
+                try EnvelopeRows.upsert(envelope, into: folder, in: database)
+            }
+            return changed
+        }
+    }
+
     func remove(uids: [UInt32], folder: String) throws -> Bool {
         guard !uids.isEmpty else { return false }
         try bringIn(folder, replacing: false)

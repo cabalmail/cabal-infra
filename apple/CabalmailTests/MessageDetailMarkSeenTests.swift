@@ -187,17 +187,18 @@ final class MessageDetailMarkSeenTests: XCTestCase {
         XCTAssertTrue(model.isSeen)
     }
 
-    /// Nothing on the open path writes the envelope cache: the snapshot row
-    /// stays unread after the server has marked it read. This is not
-    /// specific to the reader: no flag write, from the reader or the list,
-    /// updates the snapshot; it catches up at the list's next persist
-    /// (which writes the list's in-memory rows, optimistic flags included)
-    /// or refresh. A store layer that writes flags through to the snapshot
-    /// would change this for both paths together.
-    func testOpeningAndMarkingSeenLeavesTheEnvelopeSnapshotUntouched() async throws {
+    /// The mark-seen the open makes is written to the folder's envelope
+    /// snapshot once the server has taken it: that row becomes read and
+    /// nothing else in the snapshot moves. No list is mounted here, so it is
+    /// the store layer that writes it (`MailMutationService`,
+    /// `EnvelopeCache.setFlag`), for the reader and the list alike. Before
+    /// that, no flag write reached the snapshot until a list holding the row
+    /// next paged or refreshed.
+    func testOpeningAndMarkingSeenMarksTheEnvelopeSnapshotsRowReadAndNothingElse() async throws {
         let imap = FakeImapClient()
         let (model, recorder) = try await makeReader(imap: imap, markAsRead: .onOpen)
         let before = await model.client.envelopeCache.snapshot(for: "INBOX")
+        XCTAssertEqual(before?.envelopes[uid]?.flags, [])
 
         await model.load()
         _ = try XCTUnwrap(model.plainText, "the open must succeed for a mark-seen to follow")
@@ -207,8 +208,10 @@ final class MessageDetailMarkSeenTests: XCTestCase {
 
         XCTAssertTrue(model.isSeen)
         let after = await model.client.envelopeCache.snapshot(for: "INBOX")
-        XCTAssertEqual(after?.envelopes, before?.envelopes)
-        XCTAssertEqual(after?.envelopes[uid]?.flags, [])
+        XCTAssertEqual(after?.envelopes[uid]?.flags, [.seen])
+        var expected = before?.envelopes
+        expected?[uid] = before?.envelopes[uid]?.withFlags([.seen])
+        XCTAssertEqual(after?.envelopes, expected, "every other field, and every other envelope, is as it was")
         XCTAssertEqual(after?.uidValidity, fixture.uidValidity)
         XCTAssertEqual(after?.uidNext, before?.uidNext)
     }
