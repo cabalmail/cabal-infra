@@ -17,8 +17,11 @@ extension AccountDirectory {
     ///    remembered account's directory, replacing what is there. They are
     ///    that account's: every wipe since has removed them otherwise. They
     ///    replace rather than yield because the older build ran more
-    ///    recently than the newer one that made the directory. With no
-    ///    remembered account they are deleted.
+    ///    recently than the newer one that made the directory. For the
+    ///    message lists that includes the account's `mail.sqlite`, which is
+    ///    deleted when a legacy `envelopes/` is moved in; its JSON files
+    ///    are then imported as their folders are used. With no remembered
+    ///    account they are deleted.
     ///
     /// Running it again changes nothing. It is not for a root a client
     /// without an account keeps its caches in (`CabalmailClient.make`), and
@@ -45,6 +48,11 @@ extension AccountDirectory {
             let destination = home.appendingPathComponent(name, isDirectory: true)
             do {
                 try fileManager.createDirectory(at: home, withIntermediateDirectories: true)
+                // The saved lists a newer build keeps in `mail.sqlite` are
+                // what this directory replaces, so they go with it: a
+                // folder the older build did not save again would otherwise
+                // keep rows from before it ran.
+                if name == MailStores.legacyEnvelopesName { try MailStore.drop(in: home) }
                 if let error = WipeReport.remove(destination, using: fileManager) { throw error }
                 try fileManager.moveItem(at: legacy, to: destination)
             } catch {

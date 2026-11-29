@@ -9,11 +9,12 @@ import Foundation
 /// 3. If `UIDVALIDITY` differs, invalidate the whole cache — the server
 ///    renumbered the folder and existing UIDs are meaningless.
 ///
-/// What it keeps the folders in is an `EnvelopeStorage`: per-folder JSON
-/// files in the cache directory, which is what ships, or `mail.sqlite`
-/// through a `MailStore`, which nothing in production selects yet. The
-/// cache itself owns the API and the change stream, so both storages are
-/// read, written and announced the same way.
+/// What it keeps the folders in is an `EnvelopeStorage`: `mail.sqlite`
+/// through a `MailStore`, or the JSON file per folder that builds before
+/// it wrote, which only tests select now. A folder still saved as such a
+/// file is imported the first time it is used. The cache itself owns the
+/// API and the change stream, so both storages are read, written and
+/// announced the same way.
 public actor EnvelopeCache {
     public struct Snapshot: Sendable, Codable {
         public let uidValidity: UInt32
@@ -123,15 +124,36 @@ public actor EnvelopeCache {
     /// Announces each write on `changes()`.
     private let changeBroadcast = ChangeBroadcast<ChangeEvent>()
 
-    /// A cache over one JSON file per folder in `directory`.
+    /// The store this cache made for itself, which it therefore closes.
+    private let ownStore: MailStore?
+
+    /// A cache with a `mail.sqlite` of its own in `directory`, which also
+    /// imports the snapshot files an older build left there. The apps'
+    /// caches share their account's store instead (`init(store:importingFrom:)`,
+    /// `MailStores`). `fileManager` is what deletes those files.
     public init(directory: URL, fileManager: FileManager = .default) throws {
-        storage = try JSONEnvelopeStorage(directory: directory, fileManager: fileManager)
+        let store = try MailStore(directory: directory)
+        ownStore = store
+        storage = SQLiteEnvelopeStorage(
+            store: store, pending: PendingSnapshotFiles(directory: directory, fileManager: fileManager)
+        )
     }
 
     /// A cache over the `envelopes`, `folders` and `windows` tables of
-    /// `store`'s `mail.sqlite`.
-    init(store: MailStore) {
-        storage = SQLiteEnvelopeStorage(store: store)
+    /// `store`'s `mail.sqlite`, importing the snapshot files in `legacy`,
+    /// if any, as their folders are first used. Whoever made `store`
+    /// closes it.
+    init(store: MailStore, importingFrom legacy: URL? = nil) {
+        ownStore = nil
+        storage = SQLiteEnvelopeStorage(store: store, pending: PendingSnapshotFiles(directory: legacy))
+    }
+
+    /// A cache over one JSON file per folder in `jsonDirectory`, as builds
+    /// before `mail.sqlite` kept them. For tests: the files it writes are
+    /// what the import reads.
+    init(jsonDirectory: URL, fileManager: FileManager = .default) throws {
+        ownStore = nil
+        storage = try JSONEnvelopeStorage(directory: jsonDirectory, fileManager: fileManager)
     }
 
     /// Async stream of every subsequent cache mutation. Multiple observers
@@ -168,6 +190,7 @@ public actor EnvelopeCache {
     /// way either: the cache is an actor and its writes do not suspend.
     func close() {
         storage.close()
+        ownStore?.close()
     }
 
     public func invalidate(folder: String) throws {

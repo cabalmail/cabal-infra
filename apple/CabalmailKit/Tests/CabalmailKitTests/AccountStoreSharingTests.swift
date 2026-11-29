@@ -202,6 +202,6 @@ final class AccountStoreSharingTests: AccountDirectoryTestCase {
         )
 
         XCTAssertFalse(client.envelopeCache === abandoned.envelopeCache)
-        XCTAssertFalse(try names(in: home.appendingPathComponent("envelopes")).isEmpty)
+        XCTAssertTrue(exists(home.appendingPathComponent("mail.sqlite")))
     }
 }

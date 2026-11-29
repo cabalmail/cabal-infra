@@ -6,15 +6,20 @@ import Foundation
 /// than the folder: merging a page into a folder of thousands writes that
 /// page. The rules for a window record are `EnvelopeCache.WindowRecord`'s
 /// own (`vouches`, `removing`), the same ones the JSON storage applies.
+///
+/// A folder an older build saved as a JSON file is brought in the first
+/// time the folder is used (`PendingSnapshotFiles`): the file replaces
+/// whatever rows the folder has, and is deleted. Until then the folder is
+/// not answered from its rows.
 final class SQLiteEnvelopeStorage: EnvelopeStorage {
-    private typealias Value = SQLiteDatabase.Value
-    private typealias WindowRecord = EnvelopeCache.WindowRecord
-
     private let store: MailStore
+    private let pending: PendingSnapshotFiles
     private(set) var isClosed = false
 
-    init(store: MailStore) {
+    /// `pending` is the snapshot files to import, none by default.
+    init(store: MailStore, pending: PendingSnapshotFiles = PendingSnapshotFiles(directory: nil)) {
         self.store = store
+        self.pending = pending
     }
 
     func close() {
@@ -24,8 +29,9 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
     // MARK: - Reading
 
     func snapshot(for folder: String) -> EnvelopeCache.Snapshot? {
-        try? store.withDatabase { database -> EnvelopeCache.Snapshot? in
-            guard let state = try Self.state(of: folder, in: database) else { return nil }
+        guard (try? bringIn(folder, replacing: false)) != nil else { return nil }
+        return try? store.withDatabase { database -> EnvelopeCache.Snapshot? in
+            guard let state = try EnvelopeRows.state(of: folder, in: database) else { return nil }
             var envelopes: [UInt32: Envelope] = [:]
             let decoder = JSONDecoder()
             for row in try database.rows("SELECT json FROM envelopes WHERE folder = ?", [.text(folder)]) {
@@ -35,7 +41,7 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
                 envelopes[envelope.uid] = envelope
             }
             // A record is only handed out over rows that came with it.
-            let window = try? Self.window(of: folder, in: database)
+            let window = try? EnvelopeRows.window(of: folder, in: database)
             return EnvelopeCache.Snapshot(
                 uidValidity: state.uidValidity,
                 uidNext: state.uidNext,
@@ -49,13 +55,11 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
 
     func store(_ snapshot: EnvelopeCache.Snapshot, for folder: String) throws {
         guard !isClosed else { throw MailStoreError.closed }
+        // The snapshot replaces the folder, so a file waiting for it has
+        // nothing to add; it only must not come back afterwards.
+        if !pending.discard(folder) { pending.giveUp(on: folder) }
         try write { database in
-            try Self.deleteRows(of: folder, in: database)
-            try Self.setState(uidValidity: snapshot.uidValidity, uidNext: snapshot.uidNext, of: folder, in: database)
-            for envelope in snapshot.envelopes.values {
-                try Self.upsert(envelope, into: folder, in: database)
-            }
-            try Self.setWindow(snapshot.window, of: folder, in: database)
+            try EnvelopeRows.replace(folder, with: snapshot, in: database)
         }
     }
 
@@ -67,31 +71,35 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
         into folder: String
     ) throws -> Bool {
         guard !isClosed else { throw MailStoreError.closed }
+        let startsEmpty = try bringIn(folder, replacing: true)
         return try write { database -> Bool in
-            let existing = try Self.state(of: folder, in: database)
+            // The rows of a folder whose newer file was thrown away unread.
+            if startsEmpty { try EnvelopeRows.forget(folder, in: database) }
+            let existing = try EnvelopeRows.state(of: folder, in: database)
             let uidValidityChanged = existing.map { $0.uidValidity != uidValidity } ?? false
             // A renumbered folder keeps nothing: its rows and its record go
             // in the transaction that writes the new UIDVALIDITY, so no
             // reader finds old UIDs under the new one.
-            if uidValidityChanged { try Self.deleteRows(of: folder, in: database) }
-            try Self.setState(uidValidity: uidValidity, uidNext: uidNext, of: folder, in: database)
+            if uidValidityChanged { try EnvelopeRows.deleteRows(of: folder, in: database) }
+            try EnvelopeRows.setState(uidValidity: uidValidity, uidNext: uidNext, of: folder, in: database)
             for envelope in envelopes {
-                try Self.upsert(envelope, into: folder, in: database)
+                try EnvelopeRows.upsert(envelope, into: folder, in: database)
             }
             // The caller's record, or the saved one it says nothing about,
             // kept only while every row it names is in the folder.
-            let saved = try Self.window(of: folder, in: database)
+            let saved = try EnvelopeRows.window(of: folder, in: database)
             guard let record = window ?? saved else { return uidValidityChanged }
-            let present = try Self.uids(of: folder, in: database)
+            let present = try EnvelopeRows.uids(of: folder, in: database)
             let kept = record.vouches(for: present) ? record : nil
-            if kept != saved { try Self.setWindow(kept, of: folder, in: database) }
+            if kept != saved { try EnvelopeRows.setWindow(kept, of: folder, in: database) }
             return uidValidityChanged
         }
     }
 
     func markAllSeen(folder: String) throws -> [Envelope] {
-        try write { database -> [Envelope] in
-            guard try Self.state(of: folder, in: database) != nil else { return [] }
+        try bringIn(folder, replacing: false)
+        return try write { database -> [Envelope] in
+            guard try EnvelopeRows.state(of: folder, in: database) != nil else { return [] }
             let unseen = try database.rows(
                 "SELECT json FROM envelopes WHERE folder = ? AND seen = 0 ORDER BY uid", [.text(folder)]
             )
@@ -107,7 +115,7 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
             // The rows are the same rows, with a flag changed, so the
             // window record is left as it is.
             for envelope in changed {
-                try Self.upsert(envelope, into: folder, in: database)
+                try EnvelopeRows.upsert(envelope, into: folder, in: database)
             }
             return changed
         }
@@ -115,9 +123,10 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
 
     func remove(uids: [UInt32], folder: String) throws -> Bool {
         guard !uids.isEmpty else { return false }
+        try bringIn(folder, replacing: false)
         return try write { database -> Bool in
-            guard try Self.state(of: folder, in: database) != nil else { return false }
-            let present = try Self.uids(of: folder, in: database)
+            guard try EnvelopeRows.state(of: folder, in: database) != nil else { return false }
+            let present = try EnvelopeRows.uids(of: folder, in: database)
             let removed = Set(uids).intersection(present)
             guard !removed.isEmpty else { return false }
             guard !self.isClosed else { throw MailStoreError.closed }
@@ -128,35 +137,43 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
             }
             // The rows left the folder, so the record's own count moves
             // with them and it goes on vouching for the rest.
-            if let saved = try Self.window(of: folder, in: database) {
-                try Self.setWindow(saved.removing(removed), of: folder, in: database)
+            if let saved = try EnvelopeRows.window(of: folder, in: database) {
+                try EnvelopeRows.setWindow(saved.removing(removed), of: folder, in: database)
             }
             return true
         }
     }
 
     func invalidate(folder: String) {
+        // A file left waiting would bring the folder's list back.
+        if !pending.discard(folder) {
+            CabalmailLog.warn("MailStore", "a dropped folder's snapshot file could not be deleted")
+        }
         do {
             try write { database in
-                try Self.deleteRows(of: folder, in: database)
-                try database.run("DELETE FROM folders WHERE folder = ?", [.text(folder)])
+                try EnvelopeRows.forget(folder, in: database)
             }
         } catch {
             CabalmailLog.warn("MailStore", "a folder's saved list could not be dropped: \(error)")
         }
     }
 
+    /// Empties the tables and deletes the snapshot files still waiting,
+    /// which would otherwise bring their folders back. The directory is
+    /// made again if it has gone, so the storage stays usable.
     func clearAll() throws -> Error? {
+        try store.restoreDirectory()
+        var failure: Error?
         do {
             try write { database in
                 try database.exec("DELETE FROM envelopes; DELETE FROM windows; DELETE FROM folders;")
             }
-            return nil
         } catch {
             // The file is still usable; what could not be done is the
             // removal, which the cache reports once it has announced.
-            return error
+            failure = error
         }
+        return failure ?? pending.removeAll()
     }
 
     private func write<Output>(_ body: (SQLiteDatabase) throws -> Output) throws -> Output {
@@ -165,108 +182,49 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
         }
     }
 
-    // MARK: - Rows
+    // MARK: - Importing
 
-    private struct FolderState {
-        let uidValidity: UInt32
-        let uidNext: UInt32
-    }
-
-    private static func state(of folder: String, in database: SQLiteDatabase) throws -> FolderState? {
-        try database.rows("SELECT uid_validity, uid_next FROM folders WHERE folder = ?", [.text(folder)])
-            .first
-            .map { FolderState(uidValidity: UInt32(clamping: $0.int(0)), uidNext: UInt32(clamping: $0.int(1))) }
-    }
-
-    private static func setState(
-        uidValidity: UInt32, uidNext: UInt32, of folder: String, in database: SQLiteDatabase
-    ) throws {
-        try database.run(
-            "INSERT OR REPLACE INTO folders (folder, uid_validity, uid_next) VALUES (?, ?, ?)",
-            [.text(folder), .integer(Int64(uidValidity)), .integer(Int64(uidNext))]
-        )
-    }
-
-    private static func uids(of folder: String, in database: SQLiteDatabase) throws -> Set<UInt32> {
-        Set(
-            try database.rows("SELECT uid FROM envelopes WHERE folder = ?", [.text(folder)])
-                .map { UInt32(clamping: $0.int(0)) }
-        )
-    }
-
-    /// The folder's envelopes and window record, not its `folders` row.
-    private static func deleteRows(of folder: String, in database: SQLiteDatabase) throws {
-        try database.run("DELETE FROM envelopes WHERE folder = ?", [.text(folder)])
-        try database.run("DELETE FROM windows WHERE folder = ?", [.text(folder)])
-    }
-
-    private static func upsert(_ envelope: Envelope, into folder: String, in database: SQLiteDatabase) throws {
-        let json = try JSONEncoder().encode(envelope)
-        let binds: [Value] = [
-            .text(folder),
-            .integer(Int64(envelope.uid)),
-            Value(envelope.messageId),
-            real(envelope.date),
-            real(envelope.internalDate),
-            envelope.size.map { Value.integer(Int64($0)) } ?? .null,
-            Value(envelope.subject),
-            .text(envelope.from.map(\.formatted).joined(separator: ", ")),
-            .text(envelope.to.map(\.formatted).joined(separator: ", ")),
-            Value(envelope.flags.contains(.seen)),
-            Value(envelope.flags.contains(.flagged)),
-            .blob(json),
-        ]
-        try database.run(
-            """
-            INSERT OR REPLACE INTO envelopes (
-                folder, uid, message_id, date, internal_date, size, subject, from_text, to_text,
-                seen, flagged, json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            binds
-        )
-    }
-
-    private static func real(_ date: Date?) -> Value {
-        date.map { Value.real($0.timeIntervalSince1970) } ?? .null
-    }
-
-    // MARK: - Window records
-
-    /// The folder's record. One row per folder is kept, whatever its order.
-    private static func window(of folder: String, in database: SQLiteDatabase) throws -> WindowRecord? {
-        let rows = try database.rows(
-            "SELECT sort, total, uid_next, uids FROM windows WHERE folder = ? LIMIT 1", [.text(folder)]
-        )
-        guard let row = rows.first else { return nil }
-        let decoder = JSONDecoder()
-        return WindowRecord(
-            total: UInt32(clamping: row.int(1)),
-            uidNext: UInt32(clamping: row.int(2)),
-            sort: try decoder.decode(SortCriterion.self, from: Data(row.string(0).utf8)),
-            uids: try decoder.decode([UInt32].self, from: Data(row.string(3).utf8))
-        )
-    }
-
-    /// JSON as the text a `TEXT` column holds.
-    private static func text(_ json: Data) throws -> String {
-        guard let text = String(bytes: json, encoding: .utf8) else {
-            throw CabalmailError.storage("a window record did not encode as UTF-8")
+    /// Brings the folder's snapshot file in, if one is waiting, before the
+    /// folder is used.
+    ///
+    /// A file that can be read replaces the folder's rows, in one
+    /// transaction, and is then deleted; one that does not decode clears
+    /// them, as the JSON storage read such a file as no saved list. A
+    /// transaction that fails throws and leaves the file for the next use:
+    /// the failure is this call's, not a reason to lose every folder.
+    ///
+    /// A file that cannot be read throws as well, unless `replacing`: the
+    /// caller is about to write what the server just sent, which is newer
+    /// than the file and than the rows. Then the file is deleted unread and
+    /// the answer is true: the caller clears the folder's rows in its own
+    /// transaction before it writes. A file that cannot be deleted either
+    /// is given up on until the next launch, so that no folder is left
+    /// without a saved list for good.
+    @discardableResult
+    private func bringIn(_ folder: String, replacing: Bool) throws -> Bool {
+        guard pending.isWaiting(for: folder) else { return false }
+        guard !isClosed else { throw MailStoreError.closed }
+        switch pending.contents(for: folder) {
+        case .none:
+            return false
+        case .snapshot(let snapshot):
+            try write { database in
+                try EnvelopeRows.forget(folder, in: database)
+                try EnvelopeRows.replace(folder, with: snapshot, in: database)
+            }
+            pending.finish(folder)
+            return false
+        case .undecodable:
+            try write { database in
+                try EnvelopeRows.forget(folder, in: database)
+            }
+            pending.finish(folder)
+            return false
+        case .unreadable(let error):
+            guard replacing else { throw error }
+            if pending.discard(folder) { return true }
+            pending.giveUp(on: folder)
+            return false
         }
-        return text
-    }
-
-    /// Replaces the folder's record with `record`, or with none.
-    private static func setWindow(_ record: WindowRecord?, of folder: String, in database: SQLiteDatabase) throws {
-        try database.run("DELETE FROM windows WHERE folder = ?", [.text(folder)])
-        guard let record else { return }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let sort = try Self.text(encoder.encode(record.sort))
-        let uids = try Self.text(encoder.encode(record.uids))
-        try database.run(
-            "INSERT INTO windows (folder, sort, total, uid_next, uids) VALUES (?, ?, ?, ?, ?)",
-            [.text(folder), .text(sort), .integer(Int64(record.total)), .integer(Int64(record.uidNext)), .text(uids)]
-        )
     }
 }
