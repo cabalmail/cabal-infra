@@ -31,11 +31,13 @@ import SQLite3
 /// are only ever touched while the lock is held.
 final class MailStore: @unchecked Sendable {
     static let fileName = "mail.sqlite"
-    static let schemaVersion = 1
+    static let schemaVersion = 2
 
     /// The schema, one step per version. A file from a newer build is
     /// dropped at the open.
-    static let migrator = SchemaMigrator(name: fileName, steps: [.sql(MailSchema.version1)])
+    static let migrator = SchemaMigrator(
+        name: fileName, steps: [.sql(MailSchema.version1), .sql(MailSchema.version2)]
+    )
 
     /// How long after an open that failed the next one is tried. Calls in
     /// between fail at once with the same error.
@@ -57,6 +59,11 @@ final class MailStore: @unchecked Sendable {
     }
 
     private var state = State.unopened
+    /// How many connections this store has opened: one at its first use,
+    /// and another after each `reset()`. The file behind a later one may be
+    /// a new file, so whoever keeps something in step with the tables
+    /// (`BodyIndex`) checks again when the number has moved.
+    private var connectionNumber = 0
     /// The open that last failed: when, and with what.
     private var lastFailure: (at: Date, error: Error)?
 
@@ -97,14 +104,58 @@ final class MailStore: @unchecked Sendable {
     /// `MailStoreError.closed` once the store is closed, and the open's own
     /// error while the file cannot be opened.
     func withDatabase<Output>(_ body: (SQLiteDatabase) throws -> Output) throws -> Output {
+        try withConnection { database, _ in try body(database) }
+    }
+
+    /// `withDatabase`, also handing `body` the number of the connection it
+    /// runs on (`connectionNumber`).
+    func withConnection<Output>(_ body: (SQLiteDatabase, Int) throws -> Output) throws -> Output {
         try lock.withLock {
             let database = try connection()
             do {
-                return try body(database)
+                return try body(database, connectionNumber)
             } catch {
                 markIfDamaged(by: database)
                 throw error
             }
+        }
+    }
+
+    /// Runs `body` on the connection only where there is a file to run it
+    /// on: the store is open, or its file is on disk. It never makes the
+    /// file, and on a closed store it does nothing. For taking rows out,
+    /// where no file means no rows, and where making one would leave a
+    /// file behind a wipe that has just deleted it.
+    func withDatabaseIfPresent(_ body: (SQLiteDatabase) throws -> Void) throws {
+        try lock.withLock {
+            switch state {
+            case .closed:
+                return
+            case .unopened:
+                guard FileManager.default.fileExists(atPath: Self.fileURL(in: directory).path) else { return }
+            case .open:
+                break
+            }
+            let database = try connection()
+            do {
+                try body(database)
+            } catch {
+                markIfDamaged(by: database)
+                throw error
+            }
+        }
+    }
+
+    /// Empties every table and rebuilds the file, so the rows do not stay
+    /// in its free pages or its log. For a file `reset()` could not delete.
+    func empty() throws {
+        try withDatabase { database in
+            try database.transaction {
+                try database.exec(MailSchema.tables.map { "DELETE FROM \($0);" }.joined(separator: " "))
+            }
+            // Neither runs inside a transaction.
+            try database.exec("VACUUM")
+            try database.exec("PRAGMA wal_checkpoint(TRUNCATE)")
         }
     }
 
@@ -158,6 +209,7 @@ final class MailStore: @unchecked Sendable {
             do {
                 let database = try open()
                 state = .open(database)
+                connectionNumber += 1
                 lastFailure = nil
                 return database
             } catch {
@@ -299,7 +351,30 @@ final class MailStore: @unchecked Sendable {
 /// `folder` is the folder's exact path, compared byte for byte, so `a/b`
 /// and `a_b`, and `Foo` and `foo`, are different folders with no file name
 /// in between (#1871).
+///
+/// `bodies` (schema 2) has a row for each message body file the account's
+/// `MessageBodyCache` keeps: its size and when it was last stored or read,
+/// which is what the cache removes by at its capacity (`BodyIndex`). A row
+/// is keyed by where the file is, `component` being the folder's directory
+/// name (`FolderCacheName`), not by the folder's path: the name cannot be
+/// turned back into the path, and a file found with no row has to be given
+/// one. The bodies themselves are not in this file.
 enum MailSchema {
+    /// Every table, for emptying the file (`MailStore.empty()`).
+    static let tables = ["envelopes", "windows", "folders", "bodies"]
+
+    static let version2 = """
+        CREATE TABLE bodies (
+            component TEXT NOT NULL,
+            uid_validity INTEGER NOT NULL,
+            uid INTEGER NOT NULL,
+            size INTEGER NOT NULL,
+            last_access REAL NOT NULL,
+            PRIMARY KEY (component, uid_validity, uid)
+        ) WITHOUT ROWID;
+        CREATE INDEX bodies_by_access ON bodies (last_access);
+        """
+
     static let version1 = """
         CREATE TABLE folders (
             folder TEXT NOT NULL PRIMARY KEY,

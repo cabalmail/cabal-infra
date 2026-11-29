@@ -46,6 +46,29 @@ final class MailStoreResetTests: XCTestCase {
         await cache.close()
     }
 
+    /// The body index is in the same file, and its rows carry folder
+    /// names: a file that is only emptied loses them too. The bodies
+    /// themselves are the body cache's to remove, in the wipe's next step.
+    func testAFileThatCannotBeDeletedLosesItsBodyRowsToo() async throws {
+        let fixture = try BodyIndexFixture(fileManager: UndeletingFileManager())
+        defer { fixture.tearDown() }
+        let lists = EnvelopeCache(store: fixture.store)
+        try await fixture.save(1, size: 100)
+        XCTAssertEqual(try fixture.rows(), [1: 100])
+
+        do {
+            try await lists.clearAll()
+            XCTFail("a file left on disk was not reported")
+        } catch {
+            XCTAssertTrue("\(error)".contains(UndeletingFileManager.refusal), "\(error)")
+        }
+
+        XCTAssertEqual(try fixture.rows(), [:])
+        XCTAssertTrue(fixture.fileExists(1))
+        try await fixture.cache.clearAll()
+        XCTAssertFalse(fixture.fileExists(1))
+    }
+
     /// Whether the marker is in the bytes of the file or its log: the rows
     /// keep an envelope as JSON, so a subject is in there byte for byte.
     private func markerIsOnDisk() throws -> Bool {

@@ -63,7 +63,8 @@ enum MailStoreError: Error {
 /// from them: the stores every client of one account shares.
 struct MailStores: Sendable {
     /// The account's `mail.sqlite`, which the envelope cache reads and
-    /// writes. One connection for every client that shares these stores.
+    /// writes and the body cache keeps its index in. One connection for
+    /// every client that shares these stores.
     let mailStore: MailStore
     let envelopeCache: EnvelopeCache
     let bodyCache: MessageBodyCache
@@ -85,7 +86,8 @@ struct MailStores: Sendable {
         )
         bodyCache = try MessageBodyCache(
             directory: directory.appendingPathComponent("bodies"),
-            capacityBytes: bodyCacheCapacityBytes
+            capacityBytes: bodyCacheCapacityBytes,
+            index: BodyIndex(store: mailStore)
         )
         folderStateCache = FolderStateCache(directory: directory.appendingPathComponent("folders"))
         #if canImport(CoreSpotlight)
