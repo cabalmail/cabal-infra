@@ -94,6 +94,20 @@ interface RssStore {
         limit: Int = 100,
     ): List<RssItem>
 
+    /**
+     * One page of a search of every subscribed feed at once, newest first,
+     * read state computed and `subscriptionId` filled in. [after] is the
+     * last row of the page before ([RssItemCursor.after]).
+     */
+    suspend fun searchItems(
+        search: RssItemSearch,
+        limit: Int = RssSearchQuery.PAGE_SIZE,
+        after: RssItemCursor? = null,
+    ): List<RssItem>
+
+    /** How many cached items [search] matches in all. */
+    suspend fun searchItemCount(search: RssItemSearch): Int
+
     suspend fun itemCount(feedId: String): Int
 
     /** Marks an item read or unread locally (an explicit mark) and queues the change. */

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Badge
@@ -100,6 +101,8 @@ fun FeedListScreen(
     countDisplay: FolderCountDisplay = FolderCountDisplay.UNREAD,
     /** Opens the Flagged view from the row above All Feeds; null draws no row. */
     onOpenFlagged: (() -> Unit)? = null,
+    /** Opens search on the feeds; null draws no magnifier. */
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     ForegroundPolling(onPoll, FEED_POLL_MS)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -110,6 +113,11 @@ fun FeedListScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.feeds_title)) },
                 actions = {
+                    if (onOpenSearch != null) {
+                        IconButton(onClick = onOpenSearch) {
+                            Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search))
+                        }
+                    }
                     if (management != null) {
                         FeedAddMenu(management)
                         FeedExportButton(management)

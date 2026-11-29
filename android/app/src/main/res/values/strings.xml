@@ -66,7 +66,7 @@
 
     <!-- Search -->
     <string name="search">Search</string>
-    <string name="search_hint">Search mail</string>
+    <string name="search_hint">Search</string>
     <string name="search_filters">Search filters</string>
     <string name="search_from">From</string>
     <string name="search_to">To</string>
@@ -87,6 +87,38 @@
     <string name="search_scope_empty">Searched %1$s. Folders you aren’t subscribed to aren’t searched, and Trash never is. Subscribe to a folder in Folders to include it.</string>
     <string name="search_scope_empty_folder_only">Only %1$s was searched. Turn off “Only in %1$s” in Search filters to search the rest of your mail.</string>
     <string name="search_loading_more">Loading more…</string>
+    <string name="search_medium_all">All</string>
+    <string name="search_medium_description">Search in</string>
+    <string name="search_all_feeds">Search all feeds</string>
+    <plurals name="search_count_messages">
+        <item quantity="one">%1$s message</item>
+        <item quantity="other">%1$s messages</item>
+    </plurals>
+    <plurals name="search_count_articles">
+        <item quantity="one">%1$s article</item>
+        <item quantity="other">%1$s articles</item>
+    </plurals>
+    <plurals name="search_show_all_messages">
+        <item quantity="one">Show %1$s message</item>
+        <item quantity="other">Show all %1$s messages</item>
+    </plurals>
+    <plurals name="search_show_all_articles">
+        <item quantity="one">Show %1$s article</item>
+        <item quantity="other">Show all %1$s articles</item>
+    </plurals>
+    <string name="search_mail_searching">Searching mail…</string>
+    <string name="search_mail_offline">Searching mail needs a connection.</string>
+    <string name="search_mail_more_failed">More messages could not be loaded.</string>
+    <string name="search_mail_empty">No messages matched.</string>
+    <string name="search_feeds_empty">No downloaded articles matched.</string>
+    <string name="search_none_title">No matches</string>
+    <string name="search_none_body">No messages and no downloaded articles matched.</string>
+    <string name="search_feeds_coverage">Feed results come from the articles downloaded to this device. To reach further back in one feed, use “Search this feed” in that feed’s own list.</string>
+    <plurals name="search_feeds_blocked">
+        <item quantity="one">Feeds are not searched while %1$s is set.</item>
+        <item quantity="other">Feeds are not searched while %1$s are set.</item>
+    </plurals>
+    <string name="search_clear_mail_filters">Clear those filters</string>
 
     <!-- Reader -->
     <string name="render_reader">Reader view</string>
