@@ -209,10 +209,11 @@ final class FlaggedFeedNextPageTests: XCTestCase {
 
         await refresh.value
         try await waitUntilOnMainActor { model.row(for: oldest) != nil }
-        // What is loaded, not what is shown: a read from the top that came
-        // after the next page finds as many rows as it asked for, and holds
-        // the last one back until the page after is asked for (#2627).
-        XCTAssertEqual(model.page.rows.count + model.page.heldBack, size + 5)
+        // Either order shows every item: a read from the top that came after
+        // the next page asks for as many rows as are loaded, and learns from
+        // the row past them that the store has no more (#2627).
+        XCTAssertEqual(model.page.rows.count, size + 5)
+        XCTAssertNil(model.page.next)
         let lostAgain = await holdsOnMainActor(within: 0.3) { model.row(for: oldest) == nil }
         XCTAssertFalse(lostAgain, "no read still to land takes the page away")
     }
