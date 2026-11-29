@@ -203,7 +203,10 @@ class SearchViewModel(
     private val mutableState = MutableStateFlow(SearchUiState(medium = front))
     val state: StateFlow<SearchUiState> = mutableState.asStateFlow()
 
-    /** The mail request in flight; a search from its first page replaces it. */
+    /**
+     * The mail request in flight. A search from its first page cancels it,
+     * so a reply to a search that has been replaced never lands.
+     */
     private var mailJob: Job? = null
 
     /** A read of the next page of articles is under way. */
@@ -398,8 +401,6 @@ class SearchViewModel(
                             folder = scopeFolder.takeIf { submission.folderOnly },
                             cursor = if (reset) null else mutableState.value.cursor,
                         )
-                    // A search submitted while this one was out asked for another list.
-                    if (mutableState.value.submitted != submission) return@launch
                     mutableState.update { state ->
                         val loaded = if (reset) result.envelopes else appendPage(state.results, result.envelopes)
                         state.copy(
@@ -415,7 +416,6 @@ class SearchViewModel(
                     }
                 } catch (exception: Exception) {
                     if (exception is CancellationException) throw exception
-                    if (mutableState.value.submitted != submission) return@launch
                     mutableState.update {
                         it.copy(searching = false, mailFailure = userMessage(exception, "Search failed"))
                     }

@@ -162,13 +162,19 @@ class SearchViewModelTest {
         val searches = mutableListOf<Triple<RssItemSearch, Int, RssItemCursor?>>()
         var counts = 0
 
+        /** When set, a search for this text waits on [gate], so a test can act while the device is being read. */
+        var gatedText: String? = null
+        val gate = CompletableDeferred<Unit>()
+
         override suspend fun searchItems(
             search: RssItemSearch,
             limit: Int,
             after: RssItemCursor?,
         ): List<RssItem> {
             searches += Triple(search, limit, after)
-            return inner.searchItems(search, limit, after)
+            val rows = inner.searchItems(search, limit, after)
+            if (search.text == gatedText) gate.await()
+            return rows
         }
 
         override suspend fun searchItemCount(search: RssItemSearch): Int {
@@ -751,6 +757,27 @@ class SearchViewModelTest {
         }
 
     @Test
+    fun `under Feeds a mail half loaded earlier is not paged, retried or re-asked`() =
+        runTest(dispatcher) {
+            seedFeed(article(1))
+            mail.answer = { page(first = 10, count = 2, total = 9, next = "c1") }
+            val model = model(SearchMedium.ALL)
+            model.submit("tide")
+            advanceUntilIdle()
+            model.pick(SearchMedium.FEEDS)
+            advanceUntilIdle()
+
+            // The mail half holds rows and a next page; none of it is Feeds' to ask for.
+            model.loadMore()
+            model.retryMail()
+            model.retryMailPage()
+            advanceUntilIdle()
+
+            assertEquals(1, mail.requests.size)
+            assertEquals(listOf(10L, 9L), model.mailRows)
+        }
+
+    @Test
     fun `when neither half matches there is one empty state for both`() =
         runTest(dispatcher) {
             seedFeed(article(1))
@@ -779,6 +806,88 @@ class SearchViewModelTest {
 
             assertEquals(listOf(2L), model.mailRows)
             assertEquals(1, model.state.value.mailTotal)
+        }
+
+    @Test
+    fun `a new search under Feeds still drops the mail reply the old one was waiting for`() =
+        runTest(dispatcher) {
+            seedFeed(article(1))
+            val old = CompletableDeferred<SearchResult>()
+            mail.answer = { request -> if (request.text == "tide") old.await() else page(first = 2, count = 1) }
+
+            val model = model(SearchMedium.ALL)
+            model.submit("tide")
+            advanceUntilIdle()
+            model.pick(SearchMedium.FEEDS)
+            // Under Feeds the new search sends nothing, so nothing else replaces the request in flight.
+            model.submit("harbour")
+            advanceUntilIdle()
+            old.complete(page(first = 99, count = 3))
+            advanceUntilIdle()
+
+            assertEquals(emptyList<Long>(), model.mailRows, "rows of the search before this one")
+            assertEquals(listOf(Request("tide")), mail.requests)
+
+            model.pick(SearchMedium.ALL)
+            advanceUntilIdle()
+            assertEquals(Request("harbour"), mail.requests.last())
+            assertEquals(listOf(2L), model.mailRows)
+        }
+
+    @Test
+    fun `a search asked again from its first page drops the next page still in flight`() =
+        runTest(dispatcher) {
+            val second = CompletableDeferred<SearchResult>()
+            var firstPages = 0
+            mail.answer = { request ->
+                if (request.cursor != null) {
+                    second.await()
+                } else {
+                    firstPages++
+                    if (firstPages ==
+                        1
+                    ) {
+                        page(first = 10, count = 2, total = 4, next = "c1")
+                    } else {
+                        page(first = 20, count = 2)
+                    }
+                }
+            }
+            val model = model(SearchMedium.MAIL)
+            model.submit("tide")
+            advanceUntilIdle()
+            model.loadMore()
+            advanceUntilIdle()
+
+            // A write in INBOX fails somewhere: the search is read again from the top.
+            mailEvents.emit(MailEvent.Reconcile("INBOX"))
+            advanceUntilIdle()
+            second.complete(page(first = 8, count = 2))
+            advanceUntilIdle()
+
+            assertEquals(listOf(20L, 19L), model.mailRows, "the old second page is not added to the fresh first one")
+            assertNull(model.state.value.cursor)
+        }
+
+    @Test
+    fun `a read of the device for a search that has been replaced is dropped`() =
+        runTest(dispatcher) {
+            seedFeed(article(1), article(2, title = "Harbour news"))
+            store.gatedText = "tide"
+
+            val model = model(SearchMedium.FEEDS)
+            model.submit("tide")
+            advanceUntilIdle()
+            model.submit("harbour")
+            advanceUntilIdle()
+            assertEquals(listOf("a2"), model.feedRows)
+
+            // The first read comes back with its rows after the second has been shown.
+            store.gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(listOf("a2"), model.feedRows)
+            assertEquals(1, model.state.value.feedCount)
         }
 
     // ------------------------------------------------------------- paging
