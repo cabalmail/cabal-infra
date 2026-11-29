@@ -23,7 +23,8 @@ resource "aws_s3_object" "website_config" {
     invitation_required = var.invitation_required,
     sms_enabled         = var.sms_enabled,
     monitoring          = var.monitoring,
-    operator_name       = var.operator_name
+    operator_name       = var.operator_name,
+    mcp_client_id       = var.mcp_client_id
   })
   etag = md5(templatefile("${path.module}/templates/config.js.tftpl", {
     pool_id             = var.user_pool_id,
@@ -38,7 +39,8 @@ resource "aws_s3_object" "website_config" {
     invitation_required = var.invitation_required,
     sms_enabled         = var.sms_enabled,
     monitoring          = var.monitoring,
-    operator_name       = var.operator_name
+    operator_name       = var.operator_name,
+    mcp_client_id       = var.mcp_client_id
     })
   )
 }
@@ -66,7 +68,8 @@ resource "aws_s3_object" "website_config_json" {
     invitation_required = var.invitation_required,
     sms_enabled         = var.sms_enabled,
     monitoring          = var.monitoring,
-    operator_name       = var.operator_name
+    operator_name       = var.operator_name,
+    mcp_client_id       = var.mcp_client_id
   })
   etag = md5(templatefile("${path.module}/templates/config.js.tftpl", {
     pool_id             = var.user_pool_id,
@@ -81,7 +84,8 @@ resource "aws_s3_object" "website_config_json" {
     invitation_required = var.invitation_required,
     sms_enabled         = var.sms_enabled,
     monitoring          = var.monitoring,
-    operator_name       = var.operator_name
+    operator_name       = var.operator_name,
+    mcp_client_id       = var.mcp_client_id
     })
   )
 }

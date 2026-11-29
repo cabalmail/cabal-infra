@@ -47,7 +47,7 @@ Requests from claude.ai carry a Cognito access token instead of a `cbl_agt_` tok
 
 ## Agent access settings
 
-Each user has an on/off switch for agent access and one list of their agents, minted tokens and OAuth agents (claude.ai) alike, kept in `cabal-agent-access` and served by `get_agent_access`, `set_agent_access`, `update_agent` and `revoke_agent` ([plan](./1.x/agent-access-settings-plan.md)). The native clients' settings screens are still to come.
+Each user has an on/off switch for agent access and one list of their agents, minted tokens and OAuth agents (claude.ai) alike, kept in `cabal-agent-access` and served by `get_agent_access`, `set_agent_access`, `update_agent` and `revoke_agent` ([plan](./1.x/agent-access-settings-plan.md)). The Apple app shows the switch and the list under **Settings > Agents**, where a token can be minted and the claude.ai steps are shown; Android's screen is still to come.
 
 - **The switch** is off by default. Off pauses every agent without removing any. Until the infra variable `TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE` is `true`, the authorizer only logs `would_block user=... reason=agent access off` and admits the request; once it is `true`, it refuses.
 - **OAuth agents** appear in the list from their first request after this shipped: the authorizer writes their row, labelled `claude.ai`.
