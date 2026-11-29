@@ -24,7 +24,7 @@ final class MailStoreResetTests: XCTestCase {
         let cache = try EnvelopeCache(directory: directory, fileManager: UndeletingFileManager())
         let envelopes = (1...200).map { TestFixtures.makeEnvelope(uid: UInt32($0), subject: "\(marker) \($0)") }
         try await cache.merge(envelopes: envelopes, uidValidity: 1, uidNext: 201, into: "INBOX")
-        XCTAssertTrue(try bytesOnDisk().contains(marker), "precondition: the subjects are in the file or its log")
+        XCTAssertTrue(try markerIsOnDisk(), "precondition: the subjects are in the file or its log")
 
         do {
             try await cache.clearAll()
@@ -36,7 +36,7 @@ final class MailStoreResetTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: MailStore.fileURL(in: directory).path))
         let emptied = await cache.snapshot(for: "INBOX")
         XCTAssertNil(emptied)
-        XCTAssertFalse(try bytesOnDisk().contains(marker), "the deleted rows are still in the file or its log")
+        XCTAssertFalse(try markerIsOnDisk(), "the deleted rows are still in the file or its log")
         // And the cache carries on in the same file.
         try await cache.merge(
             envelopes: [TestFixtures.makeEnvelope(uid: 1)], uidValidity: 1, uidNext: 2, into: "INBOX"
@@ -46,15 +46,15 @@ final class MailStoreResetTests: XCTestCase {
         await cache.close()
     }
 
-    /// The file and its log, read as text: the rows keep an envelope as
-    /// JSON, so a subject is in there byte for byte.
-    private func bytesOnDisk() throws -> String {
+    /// Whether the marker is in the bytes of the file or its log: the rows
+    /// keep an envelope as JSON, so a subject is in there byte for byte.
+    private func markerIsOnDisk() throws -> Bool {
         let file = MailStore.fileURL(in: directory)
         var bytes = try Data(contentsOf: file)
         if let log = try? Data(contentsOf: URL(fileURLWithPath: file.path + "-wal")) {
             bytes.append(log)
         }
-        return String(decoding: bytes, as: UTF8.self)
+        return bytes.range(of: Data(marker.utf8)) != nil
     }
 }
 
