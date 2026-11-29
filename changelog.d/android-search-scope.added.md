@@ -14,7 +14,8 @@
   so and offers to clear them. Mail results still need a connection: without
   one the Mail section says so with Retry, the feed results stay, and the
   mail is searched again by itself when the connection returns. The field's
-  hint is "Search". Under the hood the kit gains a cross-feed query over the
+  hint is "Search", and submitting a search puts the keyboard away. Under
+  the hood the kit gains a cross-feed query over the
   existing full-text index (no schema change; the feed database stays at
   version 2), tested on the in-memory store and on real SQLite against the
   exported schema, and the search view model takes narrow collaborators and
