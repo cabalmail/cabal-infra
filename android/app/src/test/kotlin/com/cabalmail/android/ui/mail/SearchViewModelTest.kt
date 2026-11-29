@@ -181,6 +181,17 @@ class SearchViewModelTest {
             counts++
             return inner.searchItemCount(search)
         }
+
+        /** Called when the rows' queued marks are read, which is after the rows have been put on screen. */
+        var onPendingRead: (() -> Unit)? = null
+
+        override suspend fun hasPending(
+            feedId: String,
+            sortKey: String,
+        ): Boolean {
+            onPendingRead?.also { onPendingRead = null }?.invoke()
+            return inner.hasPending(feedId, sortKey)
+        }
     }
 
     /** Records item-state calls; answers syncs with empty pages so the engine's loops end at once. */
@@ -985,6 +996,37 @@ class SearchViewModelTest {
             model.loadMoreFeed()
             advanceUntilIdle()
             assertEquals(2, store.searches.size, "nothing past the end")
+        }
+
+    @Test
+    fun `the list can ask for the next page the moment a page's rows are drawn`() =
+        runTest(dispatcher) {
+            seedFeed(*(1..59).map { article(it) }.toTypedArray())
+            repeat(60) {
+                memory.upsertItems(
+                    listOf(
+                        article(
+                            it % 60,
+                            feedId = "f2",
+                            title = "Tide report ${it + 100}",
+                        ).copy(itemId = "b$it", sortKey = "2026-02-01T00:00:00+00:00#b%03d".format(it)),
+                    ),
+                )
+            }
+            val model = model(SearchMedium.FEEDS)
+            model.submit("tide")
+            advanceUntilIdle()
+            assertEquals(50, model.feedRows.size)
+
+            // The screen's sentinel asks again as soon as the second page is on
+            // screen, which is before that read has finished with its rows.
+            store.onPendingRead = { model.loadMoreFeed() }
+            model.loadMoreFeed()
+            advanceUntilIdle()
+
+            assertEquals(119, model.feedRows.size, "the third page was read too")
+            assertEquals(119, model.feedRows.toSet().size)
+            assertFalse(model.state.value.feedHasMore)
         }
 
     @Test

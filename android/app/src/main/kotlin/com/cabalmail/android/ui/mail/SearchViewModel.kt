@@ -355,17 +355,23 @@ class SearchViewModel(
         fetchPage(reset = current.cursor == null)
     }
 
-    /** The end of the article list came on screen: the page after it. */
+    /**
+     * The end of the article list came on screen: the page after it. The
+     * list asks again the moment the new rows are drawn, so the read is
+     * over, as far as this guard goes, in the same turn the rows land; the
+     * bookkeeping that follows them must not hold the next page off.
+     */
     fun loadMoreFeed() {
         val current = mutableState.value
         if (feedPaging || !current.feedHasMore || current.medium != SearchMedium.FEEDS) return
         feedPaging = true
         viewModelScope.launch {
             try {
-                readFeed(more = true)
+                readFeedRows(more = true)
             } finally {
                 feedPaging = false
             }
+            refreshPendingMarks()
         }
     }
 
@@ -433,12 +439,19 @@ class SearchViewModel(
             before = filters.before?.trim()?.takeIf { it.isNotEmpty() },
         )
 
+    /** Reads the feed half again from the top, as many rows as are loaded, then the rows' queued marks. */
+    private suspend fun readFeed() {
+        readFeedRows(more = false)
+        refreshPendingMarks()
+    }
+
     /**
      * Reads the feed half from the device: again from the top, as many
      * rows as are loaded, or with [more] the page after them. A search
      * that only a message can pass, or that asks nothing, reads nothing.
+     * Putting the rows on screen is the last thing it does.
      */
-    private suspend fun readFeed(more: Boolean = false) {
+    private suspend fun readFeedRows(more: Boolean) {
         val current = mutableState.value
         val submission = current.submitted ?: return
         val plan = FeedSearchPlan.of(submission.text, submission.filters, submission.folderOnly)
@@ -467,7 +480,6 @@ class SearchViewModel(
                 subscriptionTitles = titles,
             )
         }
-        refreshPendingMarks()
     }
 
     // --------------------------------------------- a message's row

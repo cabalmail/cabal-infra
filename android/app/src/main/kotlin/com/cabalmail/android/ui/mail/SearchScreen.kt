@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +79,7 @@ fun SearchScreen(
     modifier: Modifier = Modifier,
 ) {
     var pendingPurge by remember { mutableStateOf<Envelope?>(null) }
+    val focusManager = LocalFocusManager.current
     // Back online with mail unanswered: ask again without a tap.
     LaunchedEffect(online) {
         if (online && state.mailFailure != null) {
@@ -96,7 +98,15 @@ fun SearchScreen(
                         placeholder = { Text(stringResource(R.string.search_hint)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { viewModel.search() }),
+                        keyboardActions =
+                            KeyboardActions(
+                                onSearch = {
+                                    // The keyboard goes with the field's focus: it would cover
+                                    // the second section of the results it has just asked for.
+                                    focusManager.clearFocus()
+                                    viewModel.search()
+                                },
+                            ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 },
