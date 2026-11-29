@@ -5,7 +5,7 @@ import CabalmailKit
 /// device's store so far, newest first, with what a row draws beside them.
 struct FlaggedFeedHalf {
     private(set) var items: [RssItem] = []
-    /// Whether the store may hold more than was read.
+    /// Whether the store held more than was read, at the last read.
     private(set) var hasMore = false
     /// Whether the half has been read at least once for this pick.
     private(set) var loaded = false
@@ -19,7 +19,8 @@ struct FlaggedFeedHalf {
     /// One read of the store (`FlaggedFeedStore.read`).
     struct Read {
         var items: [RssItem]
-        var limit: Int
+        /// Whether the store holds more after `items`.
+        var hasMore: Bool
         var count: Int?
         var pendingIDs: Set<String>
         var titles: [String: String]?
@@ -44,7 +45,7 @@ struct FlaggedFeedHalf {
             items = read.items
             pendingIDs = read.pendingIDs
         }
-        hasMore = read.items.count == read.limit
+        hasMore = read.hasMore
         loaded = true
         count = read.count
         if let titles = read.titles { self.titles = titles }
@@ -83,9 +84,17 @@ struct FlaggedFeedStore {
     /// One page of the feed half, with what its rows draw beside them: the
     /// pick's count, the feeds' titles and the queued marks. Nil when the
     /// store could not be read.
+    ///
+    /// The store is asked for one row more than the page, and that row is
+    /// not kept: whether it came is whether the store holds more. A full
+    /// page cannot say so by itself, since a half that is read whole fills
+    /// the page a read from the top asks for (#2627).
     func read(_ query: RssStore.ItemQuery) async -> FlaggedFeedHalf.Read? {
-        guard let store, let flag = query.flag, let rows = try? await store.items(query) else { return nil }
-        var read = FlaggedFeedHalf.Read(items: rows, limit: query.limit, pendingIDs: [])
+        var asked = query
+        asked.limit += 1
+        guard let store, let flag = query.flag, let answer = try? await store.items(asked) else { return nil }
+        let rows = Array(answer.prefix(query.limit))
+        var read = FlaggedFeedHalf.Read(items: rows, hasMore: answer.count > query.limit, pendingIDs: [])
         read.count = try? await store.flagCount(in: .all, matching: flag)
         read.titles = (try? await store.subscriptions()).map { subscriptions in
             Dictionary(
