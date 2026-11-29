@@ -23,6 +23,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +34,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,30 +43,47 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.cabalmail.android.R
 import com.cabalmail.android.ui.theme.FlagToggle
 import com.cabalmail.android.ui.theme.LocalFlagPalette
 import com.cabalmail.kit.models.Envelope
+import com.cabalmail.kit.models.RssItem
 
 /**
- * The cross-folder search scope (plan §4.2a). Results reuse the message
- * row; each carries its source folder so taps and swipes route correctly.
+ * Search, over mail and the feeds (`docs/1.x/post-wave-3/android-parity.md`,
+ * leg L7). Under the field sits the control that says what the search
+ * covers: All, Mail or Feeds. Mail is the cross-folder results list (plan
+ * §4.2a): results reuse the message row, and each carries its source
+ * folder so taps and swipes route correctly. Feeds is every matching
+ * article downloaded to this device, and All a section for each
+ * ([SearchSectionedResults]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     state: SearchUiState,
     viewModel: SearchViewModel,
+    /** Chooses the words of the line that says mail could not be searched. */
+    online: Boolean,
     bimiLookup: suspend (String) -> String?,
     /** Deployment mail domains, for the row's delivered-to address. */
     mailDomains: List<String>,
     onOpenMessage: (Envelope) -> Unit,
+    onOpenItem: (RssItem) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var pendingPurge by remember { mutableStateOf<Envelope?>(null) }
+    // Back online with mail unanswered: ask again without a tap.
+    LaunchedEffect(online) {
+        if (online && state.mailFailure != null) {
+            if (state.results.isEmpty()) viewModel.retryMail() else viewModel.retryMailPage()
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -98,77 +119,45 @@ fun SearchScreen(
             )
         },
     ) { innerPadding ->
-        LazyColumn(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+        Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+            SearchMediumBar(medium = state.medium, onPick = viewModel::pick)
             state.error?.let { message ->
-                item {
-                    Text(
-                        text = message,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
+                Text(
+                    text = message,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
-            val scope = searchScope(state.foldersSearched, state.searchedFolderOnly, viewModel.scopeFolder)
-            if (state.searched && !state.searching && state.results.isEmpty() && state.error == null) {
-                item {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = stringResource(R.string.search_no_results),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.outline,
-                        )
-                        scope?.let {
-                            Text(
-                                text = searchScopeEmptyNote(it),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 8.dp),
-                            )
-                        }
-                    }
-                }
-            }
-            if (state.searched && state.results.isNotEmpty() && scope != null) {
-                item(key = "search-scope") {
-                    Text(
-                        text = searchScopeLabel(scope),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-            }
-            items(state.results, key = { "${it.folder}/${it.id}" }) { envelope ->
-                Column(modifier = Modifier.animateRowRemoval(this)) {
-                    CrossFolderMailRow(
-                        envelope = envelope,
+            // A list that began afresh (a search, a pick) opens at its top.
+            key(state.listEpoch) {
+                if (state.medium == SearchMedium.MAIL) {
+                    MailResults(
+                        state = state,
+                        viewModel = viewModel,
+                        online = online,
                         bimiLookup = bimiLookup,
                         mailDomains = mailDomains,
-                        onOpen = { onOpenMessage(envelope) },
-                        onLongClick = { viewModel.toggleDefaultFlag(envelope) },
-                        onToggleSeen = { viewModel.toggleSeen(envelope) },
-                        onSetFlag = { slot, value -> viewModel.setFlagOn(envelope, slot, value) },
-                        onDispose = { viewModel.dispose(envelope) },
-                        onConfirmPurge = { pendingPurge = envelope },
+                        onOpenMessage = onOpenMessage,
+                        onConfirmPurge = { pendingPurge = it },
                     )
-                    HorizontalDivider()
-                }
-            }
-            if (state.searching || state.cursor != null) {
-                item {
-                    if (state.searching) {
-                        CircularProgressIndicator(modifier = Modifier.padding(16.dp))
-                    } else {
-                        // Reaching this sentinel row pulls the next page.
-                        LaunchedEffect(state.cursor) { viewModel.loadMore() }
-                        Text(
-                            text = stringResource(R.string.search_loading_more),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.padding(16.dp),
-                        )
-                    }
+                } else {
+                    SearchSectionedResults(
+                        state = state,
+                        viewModel = viewModel,
+                        online = online,
+                        mailRow = { envelope ->
+                            MailResultRow(
+                                envelope = envelope,
+                                viewModel = viewModel,
+                                bimiLookup = bimiLookup,
+                                mailDomains = mailDomains,
+                                onOpenMessage = onOpenMessage,
+                                onConfirmPurge = { pendingPurge = it },
+                            )
+                        },
+                        onOpenItem = onOpenItem,
+                    )
                 }
             }
         }
@@ -187,6 +176,201 @@ fun SearchScreen(
             },
             onDismiss = { pendingPurge = null },
         )
+    }
+}
+
+/** The control under the search field: what the search covers. There from the moment the screen opens. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchMediumBar(
+    medium: SearchMedium,
+    onPick: (SearchMedium) -> Unit,
+) {
+    val description = stringResource(R.string.search_medium_description)
+    SingleChoiceSegmentedButtonRow(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .semantics { contentDescription = description },
+    ) {
+        SearchMedium.entries.forEachIndexed { index, entry ->
+            SegmentedButton(
+                selected = medium == entry,
+                onClick = { onPick(entry) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = SearchMedium.entries.size),
+            ) {
+                Text(
+                    stringResource(
+                        when (entry) {
+                            SearchMedium.ALL -> R.string.search_medium_all
+                            SearchMedium.MAIL -> R.string.nav_mail
+                            SearchMedium.FEEDS -> R.string.nav_feeds
+                        },
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/** A line that says mail could not be had, with the way to ask again. */
+@Composable
+internal fun SearchNoticeLine(
+    text: String,
+    isError: Boolean,
+    action: String? = null,
+    onAction: () -> Unit = {},
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+    ) {
+        Text(
+            text = text,
+            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        if (action != null) {
+            TextButton(onClick = onAction) { Text(action) }
+        }
+    }
+}
+
+/**
+ * The words for a mail search that failed. Offline it is the connection
+ * that is missing; online, where that would be wrong, it is what the
+ * failure itself said. With rows on screen it is the next page that
+ * failed.
+ */
+@Composable
+internal fun mailFailureText(
+    message: String,
+    online: Boolean,
+    hasRows: Boolean,
+): String =
+    when {
+        hasRows -> stringResource(R.string.search_mail_more_failed)
+        online -> message
+        else -> stringResource(R.string.search_mail_offline)
+    }
+
+/** One message among the results, in the Mail list and in All's Mail section alike. */
+@Composable
+private fun MailResultRow(
+    envelope: Envelope,
+    viewModel: SearchViewModel,
+    bimiLookup: suspend (String) -> String?,
+    mailDomains: List<String>,
+    onOpenMessage: (Envelope) -> Unit,
+    onConfirmPurge: (Envelope) -> Unit,
+) {
+    CrossFolderMailRow(
+        envelope = envelope,
+        bimiLookup = bimiLookup,
+        mailDomains = mailDomains,
+        onOpen = { onOpenMessage(envelope) },
+        onLongClick = { viewModel.toggleDefaultFlag(envelope) },
+        onToggleSeen = { viewModel.toggleSeen(envelope) },
+        onSetFlag = { slot, value -> viewModel.setFlagOn(envelope, slot, value) },
+        onDispose = { viewModel.dispose(envelope) },
+        onConfirmPurge = { onConfirmPurge(envelope) },
+    )
+}
+
+/** The Mail scope: the results list as it has always been, with its "Searched ..." line and its paging. */
+@Composable
+private fun MailResults(
+    state: SearchUiState,
+    viewModel: SearchViewModel,
+    online: Boolean,
+    bimiLookup: suspend (String) -> String?,
+    mailDomains: List<String>,
+    onOpenMessage: (Envelope) -> Unit,
+    onConfirmPurge: (Envelope) -> Unit,
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        if (state.mailFailure != null && state.results.isEmpty()) {
+            item(key = "mail-failure") {
+                SearchNoticeLine(
+                    text = mailFailureText(state.mailFailure, online, hasRows = false),
+                    isError = online,
+                    action = stringResource(R.string.retry),
+                    onAction = viewModel::retryMail,
+                )
+            }
+        }
+        val scope = searchScope(state.foldersSearched, state.searchedFolderOnly, viewModel.scopeFolder)
+        if (state.searched && !state.searching && state.results.isEmpty() && state.mailFailure == null) {
+            item {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stringResource(R.string.search_no_results),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                    scope?.let {
+                        Text(
+                            text = searchScopeEmptyNote(it),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
+        if (state.searched && state.results.isNotEmpty() && scope != null) {
+            item(key = "search-scope") {
+                Text(
+                    text = searchScopeLabel(scope),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
+        items(state.results, key = { "${it.folder}/${it.id}" }) { envelope ->
+            Column(modifier = Modifier.animateRowRemoval(this)) {
+                MailResultRow(
+                    envelope = envelope,
+                    viewModel = viewModel,
+                    bimiLookup = bimiLookup,
+                    mailDomains = mailDomains,
+                    onOpenMessage = onOpenMessage,
+                    onConfirmPurge = onConfirmPurge,
+                )
+                HorizontalDivider()
+            }
+        }
+        if (state.searching || (state.cursor != null && state.mailFailure == null)) {
+            item {
+                if (state.searching) {
+                    CircularProgressIndicator(modifier = Modifier.padding(16.dp))
+                } else {
+                    // Reaching this sentinel row pulls the next page.
+                    LaunchedEffect(state.cursor) { viewModel.loadMore() }
+                    Text(
+                        text = stringResource(R.string.search_loading_more),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+        }
+        if (state.mailFailure != null && state.results.isNotEmpty()) {
+            // The next page failed: the rows stay, and the line stands where the page would have.
+            item(key = "mail-more-failure") {
+                SearchNoticeLine(
+                    text = mailFailureText(state.mailFailure, online, hasRows = true),
+                    isError = online,
+                    action = stringResource(R.string.retry),
+                    onAction = viewModel::retryMailPage,
+                )
+            }
+        }
     }
 }
 
@@ -283,6 +467,10 @@ private fun SearchFilterSheet(
     state: SearchUiState,
     viewModel: SearchViewModel,
 ) {
+    // Under Feeds the sheet offers the four filters an article can pass:
+    // Since, Before, Unread and the built-in flag. The rest describe a
+    // message.
+    val mailFilters = state.medium.coversMail
     ModalBottomSheet(onDismissRequest = { viewModel.setShowFilters(false) }) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -292,27 +480,9 @@ private fun SearchFilterSheet(
                 text = stringResource(R.string.search_filters),
                 style = MaterialTheme.typography.titleMedium,
             )
-            OutlinedTextField(
-                value = state.filters.from.orEmpty(),
-                onValueChange = { value -> viewModel.updateFilters { it.copy(from = value) } },
-                label = { Text(stringResource(R.string.search_from)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = state.filters.to.orEmpty(),
-                onValueChange = { value -> viewModel.updateFilters { it.copy(to = value) } },
-                label = { Text(stringResource(R.string.search_to)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = state.filters.subject.orEmpty(),
-                onValueChange = { value -> viewModel.updateFilters { it.copy(subject = value) } },
-                label = { Text(stringResource(R.string.search_subject)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (mailFilters) {
+                MailOnlyTextFilters(state = state, viewModel = viewModel)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = state.filters.since.orEmpty(),
@@ -343,19 +513,21 @@ private fun SearchFilterSheet(
                 checked = state.filters.flagged,
                 onChange = { value -> viewModel.updateFilters { it.copy(flagged = value) } },
             )
-            LabeledCheckbox(
-                label = stringResource(R.string.search_has_attachment),
-                checked = state.filters.hasAttachment,
-                onChange = { value -> viewModel.updateFilters { it.copy(hasAttachment = value) } },
-            )
-            viewModel.scopeFolder?.let { folder ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = state.folderOnly, onCheckedChange = viewModel::setFolderOnly)
-                    Text(
-                        text = stringResource(R.string.search_this_folder_only, folder),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
+            if (mailFilters) {
+                LabeledCheckbox(
+                    label = stringResource(R.string.search_has_attachment),
+                    checked = state.filters.hasAttachment,
+                    onChange = { value -> viewModel.updateFilters { it.copy(hasAttachment = value) } },
+                )
+                viewModel.scopeFolder?.let { folder ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(checked = state.folderOnly, onCheckedChange = viewModel::setFolderOnly)
+                        Text(
+                            text = stringResource(R.string.search_this_folder_only, folder),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
                 }
             }
             Row(
@@ -371,6 +543,35 @@ private fun SearchFilterSheet(
             }
         }
     }
+}
+
+/** From, To and Subject: the text filters that describe a message. */
+@Composable
+private fun MailOnlyTextFilters(
+    state: SearchUiState,
+    viewModel: SearchViewModel,
+) {
+    OutlinedTextField(
+        value = state.filters.from.orEmpty(),
+        onValueChange = { value -> viewModel.updateFilters { it.copy(from = value) } },
+        label = { Text(stringResource(R.string.search_from)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = state.filters.to.orEmpty(),
+        onValueChange = { value -> viewModel.updateFilters { it.copy(to = value) } },
+        label = { Text(stringResource(R.string.search_to)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = state.filters.subject.orEmpty(),
+        onValueChange = { value -> viewModel.updateFilters { it.copy(subject = value) } },
+        label = { Text(stringResource(R.string.search_subject)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

@@ -66,7 +66,15 @@ class RssItemSearchTest {
             item("f1", "f", "", "Lighthouse undated", "no date at all", flags = setOf(later)),
             // The same sort key as f1's `a`, in another feed.
             item("f2", "a", "2026-01-05T10:00:00+00:00", "Lighthouses of the north", "a second feed"),
-            item("f1", "h", "2026-01-06T23:30:00+00:00", "Night lighthouse", "late", isFavorite = true, flags = setOf(later)),
+            item(
+                "f1",
+                "h",
+                "2026-01-06T23:30:00+00:00",
+                "Night lighthouse",
+                "late",
+                isFavorite = true,
+                flags = setOf(later),
+            ),
         )
 
     private val everyLighthouse = listOf("f1/h", "f2/a", "f1/a", "f2/b", "f1/c", "f1/f")
@@ -133,7 +141,12 @@ class RssItemSearchTest {
     @Test
     fun `an item is found as its list shows it, read state computed and its subscription named`() =
         runTest {
-            val found = store().searchItems(RssItemSearch(text = "lighth"), limit = 100).associateBy { "${it.feedId}/${it.itemId}" }
+            val found =
+                store()
+                    .searchItems(
+                        RssItemSearch(text = "lighth"),
+                        limit = 100,
+                    ).associateBy { "${it.feedId}/${it.itemId}" }
 
             assertTrue(found.getValue("f1/c").isRead, "older than the watermark")
             assertFalse(found.getValue("f1/a").isRead)
@@ -161,7 +174,11 @@ class RssItemSearchTest {
 
             assertEquals(listOf(2, 2, 2), pages.map { it.size })
             assertEquals(everyLighthouse, pages.flatten().ids())
-            assertEquals(emptyList<String>(), store.searchItems(search, limit = 2, after = after).ids(), "nothing past the end")
+            assertEquals(
+                emptyList<String>(),
+                store.searchItems(search, limit = 2, after = after).ids(),
+                "nothing past the end",
+            )
         }
 
     @Test
@@ -202,11 +219,11 @@ class RssItemSearchTest {
         ExportedSchema.created(RssDatabase.VERSION).also { database ->
             for (subscription in subscriptions) {
                 database.run(
-                    "INSERT INTO rss_subscriptions (subscription_id, feed_id, folder_id, custom_title, ordering_mode, " +
-                        "default_open_mode, default_styling, default_remote_content, default_filter, " +
-                        "notifications_enabled, credentials_scheme, read_watermark, data_store_uuid, created_at, " +
-                        "feed_json) VALUES (?, ?, '', '', 'newest_first', 'summary', 'reader', 'inherit', 'unread', 0, " +
-                        "'', ?, '', '', '')",
+                    "INSERT INTO rss_subscriptions (subscription_id, feed_id, folder_id, custom_title, " +
+                        "ordering_mode, default_open_mode, default_styling, default_remote_content, " +
+                        "default_filter, notifications_enabled, credentials_scheme, read_watermark, " +
+                        "data_store_uuid, created_at, feed_json) VALUES (?, ?, '', '', 'newest_first', " +
+                        "'summary', 'reader', 'inherit', 'unread', 0, '', ?, '', '', '')",
                     subscription.subscriptionId,
                     subscription.feedId,
                     subscription.readWatermark,
@@ -218,8 +235,8 @@ class RssItemSearchTest {
                 database.run(
                     "INSERT INTO rss_items (feed_id, sort_key, item_id, guid, title, author, url, published_at, " +
                         "updated_at, fetched_at, fetched_key, summary_html, content_html, body_text, is_read, " +
-                        "is_favorite, state_is_explicit, cached_at, flags) VALUES (?, ?, ?, '', ?, '', '', ?, '', '', " +
-                        "'', ?, '', ?, ?, ?, ?, '', ?)",
+                        "is_favorite, state_is_explicit, cached_at, flags) " +
+                        "VALUES (?, ?, ?, '', ?, '', '', ?, '', '', '', ?, '', ?, ?, ?, ?, '', ?)",
                     item.feedId,
                     item.sortKey,
                     item.itemId,
@@ -331,7 +348,10 @@ class RssItemSearchTest {
     fun `only the feeds it is given are read, and with none there is no statement`() {
         val database = database()
 
-        assertEquals(listOf("f1/h", "f1/a", "f1/c", "f1/f"), database.page(RssItemSearch(text = "lighth"), feeds = listOf("f1")))
+        assertEquals(
+            listOf("f1/h", "f1/a", "f1/c", "f1/f"),
+            database.page(RssItemSearch(text = "lighth"), feeds = listOf("f1")),
+        )
         assertEquals(listOf("f3/e"), database.page(RssItemSearch(text = "sale"), feeds = listOf("f3")))
         assertNull(RssSearchQuery.page(RssItemSearch(text = "lighth"), emptyList()))
         assertNull(RssSearchQuery.count(RssItemSearch(text = "lighth"), emptyList()))

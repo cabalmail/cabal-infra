@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -117,6 +118,13 @@ fun FeedItemListScreen(
      */
     scopeMenu: List<FeedScopeMenuRow>? = null,
     onSwitchScope: (RssItemScope) -> Unit = {},
+    /**
+     * Opens the search of every feed. A folder's list and All Feeds get a
+     * magnifier in the bar. A single feed's list, whose bar is full and
+     * whose own "Search this feed" field is on screen, gets a "Search all
+     * feeds" item in its menu instead. Null draws neither.
+     */
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     ForegroundPolling(viewModel::poll, FEED_POLL_MS)
     var confirmMarkAllRead by remember { mutableStateOf(false) }
@@ -147,6 +155,11 @@ fun FeedItemListScreen(
                     }
                 },
                 actions = {
+                    if (onOpenSearch != null && !state.canSearch) {
+                        IconButton(onClick = onOpenSearch) {
+                            Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search))
+                        }
+                    }
                     IconButton(onClick = viewModel::sync, enabled = !state.syncing) {
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.feed_refresh))
                     }
@@ -158,6 +171,15 @@ fun FeedItemListScreen(
                             Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.feed_order))
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            if (onOpenSearch != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.search_all_feeds)) },
+                                    onClick = {
+                                        menuOpen = false
+                                        onOpenSearch()
+                                    },
+                                )
+                            }
                             if (onOpenSettings != null) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.feeds_feed_settings)) },
@@ -166,6 +188,8 @@ fun FeedItemListScreen(
                                         onOpenSettings()
                                     },
                                 )
+                            }
+                            if (onOpenSearch != null || onOpenSettings != null) {
                                 HorizontalDivider()
                             }
                             RssOrderingMode.entries.forEach { ordering ->

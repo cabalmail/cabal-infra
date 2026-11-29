@@ -68,6 +68,8 @@ fun FeedListDetailScreen(
     /** The list title's scope-switch menu and what a pick does. */
     scopeMenu: List<FeedScopeMenuRow>? = null,
     onSwitchScope: (RssItemScope) -> Unit = {},
+    /** Opens the search of every feed from the list's bar or menu. */
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val online by container.connectivity.online.collectAsState()
@@ -132,6 +134,7 @@ fun FeedListDetailScreen(
                                 },
                             scopeMenu = scopeMenu,
                             onSwitchScope = onSwitchScope,
+                            onOpenSearch = onOpenSearch,
                         )
                     }
                 },
