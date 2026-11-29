@@ -158,20 +158,23 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
         }
     }
 
-    /// Empties the tables and deletes the snapshot files still waiting,
-    /// which would otherwise bring their folders back. The directory is
-    /// made again if it has gone, so the storage stays usable.
+    /// Deletes the file and the snapshot files still waiting, which would
+    /// otherwise bring their folders back. The next use starts a new file,
+    /// so the storage stays usable. A file that cannot be deleted has its
+    /// tables emptied instead.
     func clearAll() throws -> Error? {
-        try store.restoreDirectory()
         var failure: Error?
-        do {
-            try write { database in
-                try database.exec("DELETE FROM envelopes; DELETE FROM windows; DELETE FROM folders;")
+        if let undeleted = try store.reset() {
+            CabalmailLog.warn("MailStore", "\(MailStore.fileName) could not be deleted, so it is emptied: \(undeleted)")
+            do {
+                try write { database in
+                    try database.exec("DELETE FROM envelopes; DELETE FROM windows; DELETE FROM folders;")
+                }
+            } catch {
+                // What could not be done is the removal, which the cache
+                // reports once it has announced.
+                failure = error
             }
-        } catch {
-            // The file is still usable; what could not be done is the
-            // removal, which the cache reports once it has announced.
-            failure = error
         }
         return failure ?? pending.removeAll()
     }

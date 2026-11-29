@@ -114,20 +114,28 @@ final class MailStore: @unchecked Sendable {
     }
 
     /// For a cache being emptied in place, which must come back usable:
-    /// makes the directory again if it has gone, and lets go of a
-    /// connection whose file has gone from under it, so the next use opens
-    /// a new one. Nothing else makes the directory after `init`: a cache
-    /// still held when its account's directory was removed must not put it
-    /// back by reading.
-    func restoreDirectory() throws {
+    /// lets go of the connection and deletes the file, so the next use
+    /// starts a new one. Deleted and not only emptied, because rows deleted
+    /// from a file can stay in its free pages and its log, and the mail may
+    /// be another account's. Returns what kept the file from being deleted,
+    /// if anything did: the caller then empties its tables instead.
+    ///
+    /// The directory is made again if it has gone. Nothing else makes it
+    /// after `init`: a cache still held when its account's directory was
+    /// removed must not put it back by reading.
+    func reset() throws -> Error? {
         try lock.withLock {
             if case .closed = state { throw MailStoreError.closed }
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            guard case .open(let database) = state,
-                  !FileManager.default.fileExists(atPath: Self.fileURL(in: directory).path) else { return }
-            database.close()
+            if case .open(let database) = state { database.close() }
             state = .unopened
             lastFailure = nil
+            do {
+                try Self.drop(in: directory)
+                return nil
+            } catch {
+                return error
+            }
         }
     }
 

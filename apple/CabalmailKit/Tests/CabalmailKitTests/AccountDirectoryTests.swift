@@ -122,7 +122,8 @@ final class AccountDirectoryTests: AccountDirectoryTestCase {
 
         await client.clearLocalData()
 
-        XCTAssertTrue(exists(root.appendingPathComponent("mail.sqlite")), "emptied in place, as before")
+        XCTAssertTrue(exists(root), "emptied in place, as before")
+        XCTAssertFalse(exists(root.appendingPathComponent("mail.sqlite")), "the file is deleted, not only emptied")
         let emptied = await client.envelopeCache.snapshot(for: "INBOX")
         XCTAssertNil(emptied)
         XCTAssertTrue(exists(root.appendingPathComponent("bodies")))
@@ -155,7 +156,8 @@ final class AccountDirectoryTests: AccountDirectoryTestCase {
             XCTAssertFalse(exists(directory), "\(directory.lastPathComponent) is still in the root")
         }
         let home = AccountDirectory.url(for: alice, in: root)
-        XCTAssertTrue(exists(home.appendingPathComponent("mail.sqlite")), "its own are emptied in place")
+        XCTAssertTrue(exists(home), "its own are emptied in place")
+        XCTAssertFalse(exists(home.appendingPathComponent("mail.sqlite")), "the file is deleted, not only emptied")
         let emptied = await client.envelopeCache.snapshot(for: "INBOX")
         XCTAssertNil(emptied)
     }
