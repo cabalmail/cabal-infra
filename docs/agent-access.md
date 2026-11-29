@@ -45,6 +45,15 @@ Requests from claude.ai carry a Cognito access token instead of a `cbl_agt_` tok
 - **Transport** is stateless streamable HTTP: every JSON-RPC message is one POST with one JSON response, no session id and no server-sent stream (a GET gets 405). Supported protocol versions are 2025-11-25, 2025-06-18 and 2025-03-26.
 - **Limits.** `mcp/POST` is throttled to 5 requests a second with a burst of 10, below the stage-wide default, because each call opens an IMAP session.
 
+## Agent access settings
+
+Each user has an on/off switch for agent access and one list of their agents, minted tokens and OAuth agents (claude.ai) alike, kept in `cabal-agent-access` and served by `get_agent_access`, `set_agent_access`, `update_agent` and `revoke_agent` ([plan](./1.x/agent-access-settings-plan.md)). The native clients' settings screens are still to come.
+
+- **The switch** is off by default. Off pauses every agent without removing any. Until the infra variable `TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE` is `true`, the authorizer only logs `would_block user=... reason=agent access off` and admits the request; once it is `true`, it refuses.
+- **OAuth agents** appear in the list from their first request after this shipped: the authorizer writes their row, labelled `claude.ai`.
+- **Removing an OAuth agent** refuses every token from the sign-ins it had made, in audit mode too. Its refresh token stays valid at Cognito but yields only refused tokens, so claude.ai asks the user to sign in again, which reconnects it. This replaces global sign-out as the way to cut off one claude.ai connector.
+- **Access level:** an agent can be lowered to `read_only`. For an OAuth agent the level can only narrow what its token's scopes allow.
+
 ## Setting it up
 
 The route deploys with the rest of the stack: merging to `stage` or `main` runs `app.yml` (which builds and uploads the new Lambda zips) and `infra.yml` (which creates the table, the two Lambdas, their roles and the route). No manual AWS step is needed.
@@ -106,11 +115,12 @@ Claude Code cannot use this sign-in, because Cognito needs every redirect URI re
 - **claude.ai signs in, then says authorization failed.** If `/cabal/lambda/authorize_agent` shows `refused oauth token reason=oauth not configured`, the authorizer has none of its `MCP_OAUTH_*` environment variables. The AWS provider leaves them out of any plan in which one of their values is not yet known, such as the run that first creates `cabal_mcp_client` (or replaces it). Run the infra workflow once more; that plan sets them.
 - **A token stopped working.** Run `agent-grant.py list`: the grant shows as `revoked` or `expired`, or is gone (expired rows are removed by the table's TTL). Mint a new one.
 - **IMAP maintenance.** While `/cabal/maintenance/imap` is active, tool calls return an error result with the retry hint rather than failing the request.
-- **Backups.** `cabal-agent-grants` is deliberately outside the backup plan: a lost grant is re-minted in a minute, and a restore could bring back a token its owner revoked.
+- **Who would be cut off by enforcing the switch.** Search `/cabal/lambda/authorize_agent` for `would_block`; each line names the user and agent.
+- **Backups.** `cabal-agent-grants` and `cabal-agent-access` are deliberately outside the backup plan: a lost grant is re-minted in a minute, and a restore could bring back a token its owner revoked.
 
 ## Not yet
 
-- A grant-management screen in the native clients (the API is client-agnostic).
+- The agent settings screens in the native clients (Apple, then Android). The API above is client-agnostic.
 - Removing flags, system flags, `move_messages` (`read_write` grants) and folders beyond INBOX. See the plan's Phasing section.
 - Attachments other than images and text (PDFs, office files).
 - A per-token rate limit; the method throttle above stands in for now.

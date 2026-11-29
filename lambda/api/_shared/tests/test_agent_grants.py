@@ -52,6 +52,8 @@ sys.modules.setdefault('boto3.dynamodb', _dynamodb)
 sys.modules.setdefault('boto3.dynamodb.conditions', _conditions)
 
 import agent_grants  # noqa: E402  pylint: disable=wrong-import-position
+import agent_access  # noqa: E402  pylint: disable=wrong-import-position
+import agent_access_fakes  # noqa: E402  pylint: disable=wrong-import-position
 
 
 def _load(name):
@@ -145,6 +147,16 @@ class _GrantCase(unittest.TestCase):
                 module.time = types.SimpleNamespace(time=lambda: NOW)
                 self.addCleanup(setattr, module, 'time', saved)
         agent_grants.Key = _Key
+        # The authorizer reads the owner's agent access switch on every
+        # request; switched on here, so these tests pin the grant itself.
+        self.access = agent_access_fakes.FakeAccessTable()
+        self.access.rows[('alice', 'settings')] = {
+            'user': 'alice', 'sk': 'settings', 'enabled': True}
+        agent_access._TABLE_CACHE['table'] = self.access  # pylint: disable=protected-access
+        self.addCleanup(agent_access._TABLE_CACHE.clear)  # pylint: disable=protected-access
+        saved_key = agent_access.Key
+        agent_access.Key = agent_access_fakes.Key
+        self.addCleanup(setattr, agent_access, 'Key', saved_key)
         self.lines = []
         for module in (authorize_agent, new_agent_grant, revoke_agent_grant):
             module.print = self.lines.append

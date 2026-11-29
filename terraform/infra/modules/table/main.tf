@@ -644,3 +644,46 @@ resource "aws_dynamodb_table" "agent_grants" {
     enabled = true
   }
 }
+
+/**
+* Agent access settings (docs/1.x/agent-access-settings-plan.md). Two kinds
+* of row under the owner's Cognito username:
+*
+* - sk = "settings": the owner's agent access switch (`enabled`). No row is
+*   off. Written by set_agent_access.
+* - sk = "oauth#<client id>": one per OAuth app client the owner has signed
+*   an agent in through (a claude.ai connector). Created by the
+*   authorize_agent Lambda authorizer the first time it admits such a token;
+*   renamed, narrowed and removed by update_agent / revoke_agent. Removal
+*   stamps the row rather than deleting it, since the stamp is what keeps the
+*   agent's older sign-ins refused.
+*
+* Read on every /mcp request (one Query of the user's partition). Outside the
+* backup plan like cabal-agent-grants: restoring a removal stamp's absence
+* from a backup would reopen an agent its owner removed.
+*/
+
+#tfsec:ignore:aws-dynamodb-table-customer-key
+resource "aws_dynamodb_table" "agent_access" {
+  name                        = "cabal-agent-access"
+  billing_mode                = "PAY_PER_REQUEST"
+  hash_key                    = "user"
+  range_key                   = "sk"
+  deletion_protection_enabled = true
+
+  attribute {
+    name = "user"
+    type = "S"
+  }
+  attribute {
+    name = "sk"
+    type = "S"
+  }
+
+  server_side_encryption {
+    enabled = true
+  }
+  point_in_time_recovery {
+    enabled = true
+  }
+}

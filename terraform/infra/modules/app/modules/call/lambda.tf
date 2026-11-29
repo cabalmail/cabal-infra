@@ -82,6 +82,25 @@ RSS
         },
 GRANTS
   agent_grants_statements      = var.agent_grants_access ? local.agent_grants_statements_body : ""
+
+  # The agent access settings endpoints, and only they, read and write the
+  # owner's switch and OAuth agent rows. No DeleteItem: removing an agent
+  # stamps its row.
+  agent_access_statements_body = <<ACCESS
+        {
+            "Effect": "Allow",
+            "Action": [
+                "dynamodb:GetItem",
+                "dynamodb:PutItem",
+                "dynamodb:Query",
+                "dynamodb:UpdateItem"
+            ],
+            "Resource": [
+                "arn:aws:dynamodb:${var.region}:${var.account}:table/cabal-agent-access"
+            ]
+        },
+ACCESS
+  agent_access_statements      = var.agent_access_table_access ? local.agent_access_statements_body : ""
 }
 
 resource "aws_lambda_permission" "api_exec" {
@@ -223,6 +242,7 @@ ${local.cache_object_actions}
         },
 ${local.rss_statements}
 ${local.agent_grants_statements}
+${local.agent_access_statements}
         {
             "Effect": "Allow",
             "Action": "sns:Publish",
