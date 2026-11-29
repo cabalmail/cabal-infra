@@ -16,6 +16,15 @@ import Foundation
 /// replaces the rows. Until it has been imported its folder is never
 /// answered from the rows.
 ///
+/// The directory is not looked at until it is asked about, and a directory
+/// that is not there counts as nothing to import only once the storage has
+/// said its store opened (`storeOpened()`). A process can start while the
+/// device is still locked after a restart, and what the file system says
+/// then about a protected container is not to be relied on; a store that
+/// opened shows the container could be read. That rests on `mail.sqlite`
+/// and these files having the same protection class, which they do while
+/// the app sets none. A change to either's class must revisit this.
+///
 /// Owned by one storage and called only from inside its cache's actor.
 final class PendingSnapshotFiles {
     /// What a folder's file holds.
@@ -35,15 +44,24 @@ final class PendingSnapshotFiles {
     /// The file names still waiting; nil until the directory has been
     /// listed.
     private var names: Set<String>?
+    /// Whether a directory that is not there may be taken as final.
+    private var storeHasOpened = false
+
+    /// Whether the directory has been listed, or there is none to list.
+    var isListed: Bool { names != nil }
 
     /// `directory` is where the files are, or nil for a storage that has
-    /// nothing to import. Lists it, after sweeping the files written under
-    /// the names from before #1871, which no folder can claim.
+    /// nothing to import. It is not read here.
     init(directory: URL?, fileManager: FileManager = .default) {
         self.directory = directory
         self.fileManager = fileManager
         if directory == nil { names = [] }
-        list()
+    }
+
+    /// The storage's store has opened, so the container can be read and a
+    /// directory that is not there holds nothing.
+    func storeOpened() {
+        storeHasOpened = true
     }
 
     /// Whether a file is waiting for `folder`.
@@ -125,12 +143,14 @@ final class PendingSnapshotFiles {
         directory?.appendingPathComponent(JSONEnvelopeStorage.fileName(for: folder))
     }
 
-    /// Lists the directory once. One that is not there holds nothing; one
-    /// that cannot be listed is tried again at the next question.
+    /// Lists the directory once, after sweeping the files written under
+    /// the names from before #1871, which no folder can claim. One that is
+    /// not there holds nothing, once the store has opened; before that, and
+    /// when it cannot be listed, it is tried again at the next question.
     private func list() {
         guard names == nil, let directory else { return }
         guard fileManager.fileExists(atPath: directory.path) else {
-            names = []
+            if storeHasOpened { names = [] }
             return
         }
         JSONEnvelopeStorage.removeLegacySnapshots(in: directory, using: fileManager)

@@ -57,6 +57,8 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
         guard !isClosed else { throw MailStoreError.closed }
         // The snapshot replaces the folder, so a file waiting for it has
         // nothing to add; it only must not come back afterwards.
+        try store.withDatabase { _ in }
+        pending.storeOpened()
         if !pending.discard(folder) { pending.giveUp(on: folder) }
         try write { database in
             try EnvelopeRows.replace(folder, with: snapshot, in: database)
@@ -210,6 +212,13 @@ final class SQLiteEnvelopeStorage: EnvelopeStorage {
     /// locked after a restart cannot read a file that is perfectly good,
     /// and a merge then must not cost the folder its saved list.
     private func bringIn(_ folder: String, replacing: Bool) throws {
+        if !pending.isListed {
+            // The files are looked for once the store has opened: until
+            // then nothing here can be answered anyway, and a container
+            // that cannot be read yet must not be taken for an empty one.
+            try store.withDatabase { _ in }
+            pending.storeOpened()
+        }
         guard pending.isWaiting(for: folder) else { return }
         guard !isClosed else { throw MailStoreError.closed }
         switch pending.contents(for: folder) {

@@ -68,6 +68,53 @@ final class SnapshotImportFailureTests: SnapshotImportTestCase {
         XCTAssertTrue(fileExists(for: "INBOX"), "it is still there for the next launch")
     }
 
+    // MARK: - Before the store has opened
+
+    /// The files are not looked for when the cache is made: a directory
+    /// that appears before the cache's first use is still imported.
+    func testADirectoryMadeAfterTheCacheButBeforeItsFirstUseIsImported() async throws {
+        let cache = try makeCache()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path), "precondition")
+
+        try await olderBuildSaves([8, 9], in: "INBOX")
+
+        let imported = await uids("INBOX", in: cache)
+        XCTAssertEqual(imported, [8, 9])
+        XCTAssertFalse(fileExists(for: "INBOX"))
+    }
+
+    /// While the store cannot open, a folder with a file waiting is not
+    /// answered and its file is not written off; once the store opens, the
+    /// file comes in.
+    func testAFileWaitsWhileTheStoreCannotOpenAndIsImportedOnceItDoes() async throws {
+        try await thisBuildSaves([1], in: "INBOX")
+        try await olderBuildSaves([8, 9], in: "INBOX")
+        let database = MailStore.fileURL(in: directory)
+        try setPermissions(0o000, of: database)
+        let cache = try makeCache(store: MailStore(directory: directory, retryInterval: 0))
+
+        let unanswered = await cache.snapshot(for: "INBOX")
+        XCTAssertNil(unanswered)
+        XCTAssertTrue(fileExists(for: "INBOX"))
+
+        try setPermissions(0o644, of: database)
+        let imported = await uids("INBOX", in: cache)
+        XCTAssertEqual(imported, [8, 9])
+        XCTAssertFalse(fileExists(for: "INBOX"))
+    }
+
+    /// A wipe on a cache whose store never opened still deletes the files.
+    func testEmptyingACacheThatWasNeverUsedDeletesTheFilesStillWaiting() async throws {
+        try await olderBuildSaves([8, 9], in: "INBOX")
+        let cache = try makeCache()
+
+        try await cache.clearAll()
+
+        XCTAssertFalse(fileExists(for: "INBOX"))
+        let emptied = await cache.snapshot(for: "INBOX")
+        XCTAssertNil(emptied)
+    }
+
     #if DEBUG
     /// A write SQLite refuses is that call's failure: the file and the rows
     /// are as they were, and the next use imports.
