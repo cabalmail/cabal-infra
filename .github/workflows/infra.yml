@@ -193,7 +193,7 @@ jobs:
       # step's own result is the gate; the upload only surfaces findings.
       if: success() || failure()
       continue-on-error: true
-      uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
       with:
         sarif_file: results.sarif
         category: checkov-dns
@@ -247,7 +247,7 @@ jobs:
       # step's own result is the gate; the upload only surfaces findings.
       if: success() || failure()
       continue-on-error: true
-      uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
       with:
         sarif_file: terraform/dns/tflint.sarif
         category: tflint-dns
@@ -286,7 +286,7 @@ jobs:
       # step's own result is the gate; the upload only surfaces findings.
       if: success() || failure()
       continue-on-error: true
-      uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
       with:
         sarif_file: trivy-dns.sarif
         category: trivy-dns
@@ -320,7 +320,7 @@ jobs:
       with:
         persist-credentials: false
     - name: configure-aws-credentials
-      uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
+      uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5  # v6.3.1
       with:
         role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
         aws-region: ${{ secrets.AWS_REGION }}
@@ -410,7 +410,7 @@ jobs:
       with:
         persist-credentials: false
     - name: configure-aws-credentials
-      uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
+      uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5  # v6.3.1
       with:
         role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
         aws-region: ${{ secrets.AWS_REGION }}
@@ -542,7 +542,7 @@ jobs:
       # step's own result is the gate; the upload only surfaces findings.
       if: success() || failure()
       continue-on-error: true
-      uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
       with:
         sarif_file: results.sarif
         category: checkov-infra
@@ -600,7 +600,7 @@ jobs:
       # step's own result is the gate; the upload only surfaces findings.
       if: success() || failure()
       continue-on-error: true
-      uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
       with:
         sarif_file: terraform/infra/tflint.sarif
         category: tflint-infra
@@ -639,7 +639,7 @@ jobs:
       # step's own result is the gate; the upload only surfaces findings.
       if: success() || failure()
       continue-on-error: true
-      uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
       with:
         sarif_file: trivy-infra.sarif
         category: trivy-infra
@@ -688,7 +688,7 @@ jobs:
       with:
         persist-credentials: false
     - name: configure-aws-credentials
-      uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
+      uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5  # v6.3.1
       with:
         role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
         aws-region: ${{ secrets.AWS_REGION }}
@@ -780,7 +780,7 @@ jobs:
         echo "imap_pool_enabled = ${{ vars.TF_VAR_IMAP_POOL_ENABLED || 'false' }}" >> terraform.tfvars
         echo "enforce_admin_mfa = ${{ vars.TF_VAR_ENFORCE_ADMIN_MFA || 'false' }}" >> terraform.tfvars
         echo "enforce_user_mfa = ${{ vars.TF_VAR_ENFORCE_USER_MFA || 'false' }}" >> terraform.tfvars
-        echo "enforce_agent_access_toggle = ${{ vars.TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE || 'false' }}" >> terraform.tfvars
+        echo "enforce_agent_access_toggle = ${{ vars.TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE || 'true' }}" >> terraform.tfvars
         echo "threat_protection_enforced = ${{ vars.TF_VAR_THREAT_PROTECTION_ENFORCED || 'false' }}" >> terraform.tfvars
         # HCL list of the browser extension's OAuth callback URLs
         # (see docs/browser-extension.md, "OAuth redirect URIs"); empty until set.
@@ -876,7 +876,7 @@ jobs:
       with:
         persist-credentials: false
     - name: configure-aws-credentials
-      uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
+      uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5  # v6.3.1
       with:
         role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
         aws-region: ${{ secrets.AWS_REGION }}
@@ -920,7 +920,7 @@ jobs:
         echo "imap_pool_enabled = ${{ vars.TF_VAR_IMAP_POOL_ENABLED || 'false' }}" >> terraform.tfvars
         echo "enforce_admin_mfa = ${{ vars.TF_VAR_ENFORCE_ADMIN_MFA || 'false' }}" >> terraform.tfvars
         echo "enforce_user_mfa = ${{ vars.TF_VAR_ENFORCE_USER_MFA || 'false' }}" >> terraform.tfvars
-        echo "enforce_agent_access_toggle = ${{ vars.TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE || 'false' }}" >> terraform.tfvars
+        echo "enforce_agent_access_toggle = ${{ vars.TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE || 'true' }}" >> terraform.tfvars
         echo "threat_protection_enforced = ${{ vars.TF_VAR_THREAT_PROTECTION_ENFORCED || 'false' }}" >> terraform.tfvars
         # HCL list of the browser extension's OAuth callback URLs
         # (see docs/browser-extension.md, "OAuth redirect URIs"); empty until set.
@@ -987,7 +987,7 @@ jobs:
       with:
         persist-credentials: false
     - name: configure-aws-credentials
-      uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
+      uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5  # v6.3.1
       with:
         role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
         aws-region: ${{ secrets.AWS_REGION }}

@@ -3,8 +3,8 @@
 docs/1.x/agent-access-settings-plan.md. Off pauses every agent, minted or
 signed in over OAuth, without removing any: switching back on restores them
 as they were. The /mcp authorizer reads the switch on every request, so the
-change applies to the next one, once enforcement is on
-(ENFORCE_AGENT_ACCESS_TOGGLE on authorize_agent; until then it only logs).
+change applies to the next one (unless ENFORCE_AGENT_ACCESS_TOGGLE on
+authorize_agent is "false", audit mode, where it only logs).
 
 Body: {"enabled": true | false}. Response: {"enabled": bool}.
 '''

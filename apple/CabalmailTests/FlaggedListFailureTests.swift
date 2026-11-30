@@ -160,7 +160,7 @@ final class FlaggedListFailureTests: XCTestCase {
         XCTAssertEqual(model.count, 14)
         XCTAssertEqual(model.pill?.count, 14)
         XCTAssertEqual(model.pill?.label, "Any flag")
-        XCTAssertEqual(model.pill?.isOn, true)
+        XCTAssertEqual(model.pill?.isOn, false, "Any flag is the view's default, so the pill is unlit")
     }
 
     func testAnEmptyListIsEmptyOnlyOnceBothHalvesHaveAnswered() async throws {

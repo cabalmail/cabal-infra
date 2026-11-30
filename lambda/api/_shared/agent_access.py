@@ -7,10 +7,9 @@ the table, both under the owner's Cognito username (the hash key `user`):
 
 - `sk = "settings"`: `enabled` (bool) and `updated_at`. A user without the
   row has agent access off. The /mcp authorizer refuses every credential of a
-  user whose access is off, but only once ENFORCE_AGENT_ACCESS_TOGGLE is
-  "true"; until then it logs `would_block` and admits the request, so the
-  switch can ship without cutting off a connector its owner has not yet
-  switched on.
+  user whose access is off, or whose settings cannot be read. Setting
+  ENFORCE_AGENT_ACCESS_TOGGLE to "false" puts it back in audit mode, where it
+  logs `would_block` and admits the request instead.
 - `sk = "oauth#<client id>"`: one per OAuth app client the user has signed an
   agent in through. The authorizer creates it the first time it admits such a
   token, so a connector that predates the table appears without any step from
@@ -80,9 +79,11 @@ def access_table():
 
 
 def toggle_enforced():
-    '''True once the authorizer is to refuse users whose agent access is off.
-    Anything but "true" is audit mode.'''
-    return os.environ.get('ENFORCE_AGENT_ACCESS_TOGGLE', '').lower() == 'true'
+    '''True unless the authorizer has been put back in audit mode: it refuses
+    users whose agent access is off, or cannot be read, unless
+    ENFORCE_AGENT_ACCESS_TOGGLE is "false". Anything else, unset included,
+    enforces, so a missing setting fails closed.'''
+    return os.environ.get('ENFORCE_AGENT_ACCESS_TOGGLE', '').strip().lower() != 'false'
 
 
 def oauth_sk(client_id):

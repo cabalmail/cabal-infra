@@ -96,6 +96,12 @@ variable "enforce_user_mfa" {
   default     = false
 }
 
+variable "enforce_agent_access_toggle" {
+  type        = bool
+  description = "When true, the require_admin_mfa trigger refuses tokens to the claude.ai connector (cabal_mcp_client) for a user whose agent access switch is off (docs/1.x/agent-access-settings-plan.md). Defaults to true; false is audit mode (log-only). Shares TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE with the /mcp authorizer."
+  default     = true
+}
+
 variable "threat_protection_enforced" {
   type        = bool
   description = "When true, Cognito threat protection runs in ENFORCED mode (risky sign-ins are MFA-challenged or blocked). Default false = AUDIT (score and log only). Promote per environment after the risk metrics soak clean and TOTP enrollment is in place; see the user_pool_add_ons comment in main.tf."

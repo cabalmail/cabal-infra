@@ -61,6 +61,7 @@ enum class SettingsCategory(
     RULES(R.string.rules_title),
     FLAGS(R.string.settings_flags),
     ACTIONS(R.string.settings_actions),
+    AGENTS(R.string.agents_title),
     NOTIFICATIONS(R.string.settings_notifications),
     APPEARANCE(R.string.settings_appearance),
     USERS(R.string.users_title),
@@ -85,6 +86,7 @@ enum class SettingsCategory(
  * arrow return to the list). Rules is a category like any other; its
  * detail pane is the rules experience itself, supplied by the nav host so
  * this screen stays unaware of the rules view model and editor routes.
+ * Users and Agents are supplied the same way.
  * Every change writes through the preference repository (DataStore now,
  * server on a short debounce).
  */
@@ -110,6 +112,11 @@ fun SettingsScreen(
      * when [SettingsUiState.isAdmin]. `onBack` as for [rulesPane].
      */
     usersPane: @Composable (onBack: (() -> Unit)?) -> Unit,
+    /**
+     * The Agents category's detail pane (`docs/1.x/agent-access-settings-plan.md`).
+     * `onBack` as for [rulesPane].
+     */
+    agentsPane: @Composable (onBack: (() -> Unit)?) -> Unit,
     /** Settings › Account › Recovery email (auth parity B4). */
     onOpenRecoveryEmail: () -> Unit,
     onSignOut: () -> Unit,
@@ -165,6 +172,7 @@ fun SettingsScreen(
                     null -> Unit
                     SettingsCategory.RULES -> rulesPane(onBack)
                     SettingsCategory.USERS -> usersPane(onBack)
+                    SettingsCategory.AGENTS -> agentsPane(onBack)
                     else ->
                         SettingsCategoryDetail(
                             category = category,
@@ -277,7 +285,7 @@ private fun SettingsCategoryDetail(
                 SettingsCategory.READING -> ReadingSettings(preferences, onUpdate)
                 SettingsCategory.COMPOSING -> ComposingSettings(state, preferences, onUpdate)
                 // Handled by the caller (the panes come from the nav host).
-                SettingsCategory.RULES, SettingsCategory.USERS -> Unit
+                SettingsCategory.RULES, SettingsCategory.USERS, SettingsCategory.AGENTS -> Unit
                 SettingsCategory.FLAGS -> FlagPaletteSettings(preferences, onUpdate)
                 SettingsCategory.ACTIONS -> ActionsSettings(preferences, onUpdate)
                 SettingsCategory.NOTIFICATIONS ->

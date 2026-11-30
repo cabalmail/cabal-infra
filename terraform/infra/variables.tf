@@ -240,6 +240,6 @@ variable "operator_name" {
 
 variable "enforce_agent_access_toggle" {
   type        = bool
-  description = "Refuse /mcp requests from users whose agent access switch is off, in the authorize_agent Lambda authorizer (docs/1.x/agent-access-settings-plan.md). A user who has never set the switch has it off. Defaults to false (audit mode: such requests are logged as would_block and admitted). Enable per-environment via TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE once its users have switched agent access on."
-  default     = false
+  description = "Refuse /mcp requests from users whose agent access switch is off, in the authorize_agent Lambda authorizer (docs/1.x/agent-access-settings-plan.md). A user who has never set the switch has it off, and a failed read of the switch is refused too. Defaults to true. Set TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE to false to put an environment back in audit mode, where such requests are logged as would_block and admitted."
+  default     = true
 }

@@ -45,6 +45,7 @@ These are required for every environment.
 | `TF_VAR_IMAP_SCALE` | `{ min = 1, max = 1, des = 1, size = \\"t3.small\\" }` | ECS IMAP tier autoscaling parameters. Quotes must be escaped. |
 | `TF_VAR_ENFORCE_ADMIN_MFA` | `false` | Optional. When `true`, the `require_admin_mfa` pre-token-generation trigger refuses sign-in tokens to admin-group members with no enrolled MFA factor. Default `false` (audit mode, log-only). Flip only after every admin has enrolled TOTP. |
 | `TF_VAR_ENFORCE_USER_MFA` | `false` | Optional. Same gate for all non-admin users (a dedicated enrollment app client lets locked-out users enroll self-service). Default `false`. Flip only after the user population has enrolled TOTP. |
+| `TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE` | `true` | Optional. When unset or `true`, agents of a user whose agent access switch is off are refused: by the `/mcp` authorizer on every request, and by the `require_admin_mfa` trigger when the claude.ai connector signs in or refreshes. `false` is audit mode (log-only). See [agent access](./agent-access.md). |
 | `TF_VAR_MAIL_DOMAINS` | `[\\"example.com\\",\\"example.org\\"]` | Mail address namespaces. No apex addressing -- see architecture notes. Quotes must be escaped. |
 | `TF_VAR_PROD` | `true` | Enables production-only Terraform resources. Set `true` for `prod`, `false` elsewhere. |
 | `TF_VAR_REPO` | `https://github.com/your-account/cabal-infra` | URL of your forked repository. |

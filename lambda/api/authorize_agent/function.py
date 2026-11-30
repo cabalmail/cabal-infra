@@ -25,10 +25,11 @@ revoking a minted grant takes effect on the next request.
 
 Both kinds then pass the owner's agent access settings (agent_access.py):
 the per-user switch, which refuses every credential of a user whose access
-is off once ENFORCE_AGENT_ACCESS_TOGGLE is "true" (until then it only logs
-`would_block`); and, for an OAuth token, the agent's own record, which the
-authorizer creates on first use, which can cut off sign-ins made before the
-owner removed the agent, and which can lower the agent to read-only.
+is off or cannot be read (unless ENFORCE_AGENT_ACCESS_TOGGLE is "false",
+audit mode, where it only logs `would_block`); and, for an OAuth
+token, the agent's own record, which the authorizer creates on first use,
+which can cut off sign-ins made before the owner removed the agent, and
+which can lower the agent to read-only.
 '''
 import time
 from agent_grants import ( # pylint: disable=import-error
@@ -166,7 +167,8 @@ def load_access_rows(user):
 
 def access_settings_admit(user, rows, agent):
     '''Raises Unauthorized when the user's agent access is off, or cannot be
-    read, and the switch is enforced. In audit mode it logs what it would have
+    read, which it is unless ENFORCE_AGENT_ACCESS_TOGGLE is "false". In that
+    audit mode it logs what it would have
     refused and returns. `agent` names the credential in the log; it is never
     the token.'''
     if rows is None:

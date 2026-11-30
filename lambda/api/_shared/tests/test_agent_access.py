@@ -169,9 +169,11 @@ class _AccessCase(unittest.TestCase):
 
     # --- helpers ---
 
-    def enforce(self):
-        '''Switches the authorizer from audit mode to enforcing.'''
-        os.environ['ENFORCE_AGENT_ACCESS_TOGGLE'] = 'true'
+    def audit(self):
+        '''Puts the authorizer back in audit mode, which it is in only when
+        ENFORCE_AGENT_ACCESS_TOGGLE is "false"; setUp leaves it unset, so a
+        test enforces unless it calls this.'''
+        os.environ['ENFORCE_AGENT_ACCESS_TOGGLE'] = 'false'
 
     def switch(self, enabled, user='alice'):
         '''Sets the user's agent access switch through its endpoint.'''
@@ -257,15 +259,15 @@ class SharedModuleTests(unittest.TestCase):
         self.assertTrue(agent_access.oauth_revoked(row, NOW + 1, SESSION))
         self.assertFalse(agent_access.oauth_revoked(row, NOW + 1, 'another-session'))
 
-    def test_toggle_enforced_only_on_true(self):
+    def test_toggle_enforced_unless_false(self):
         saved = os.environ.get('ENFORCE_AGENT_ACCESS_TOGGLE')
         try:
-            for value, expected in (('true', True), ('TRUE', True), ('false', False),
-                                    ('1', False), ('', False)):
+            for value, expected in (('true', True), ('false', False), ('FALSE', False),
+                                    (' false ', False), ('0', True), ('', True), ('no', True)):
                 os.environ['ENFORCE_AGENT_ACCESS_TOGGLE'] = value
                 self.assertIs(agent_access.toggle_enforced(), expected, value)
             os.environ.pop('ENFORCE_AGENT_ACCESS_TOGGLE')
-            self.assertFalse(agent_access.toggle_enforced())
+            self.assertTrue(agent_access.toggle_enforced())
         finally:
             if saved is None:
                 os.environ.pop('ENFORCE_AGENT_ACCESS_TOGGLE', None)
@@ -301,8 +303,8 @@ class SettingsEndpointTests(_AccessCase):
 
     def test_switching_off_removes_no_agent(self):
         grant = self.mint()
-        self.authorize(self.oauth_token())
         self.switch(True)
+        self.authorize(self.oauth_token())
         self.switch(False)
         agents = _body(get_agent_access.handler(_cognito_event('alice'), None))[1]['agents']
         self.assertEqual({a['agent_id']: a['live'] for a in agents},
@@ -312,6 +314,7 @@ class SettingsEndpointTests(_AccessCase):
         self.now = NOW - 1000
         grant = self.mint()
         self.now = NOW
+        self.switch(True)
         self.authorize(self.oauth_token())
         status, body = _body(get_agent_access.handler(_cognito_event('alice'), None))
         self.assertEqual(status, 200)
@@ -331,10 +334,12 @@ class SettingsEndpointTests(_AccessCase):
 
     def test_list_shows_only_the_callers_agents(self):
         self.mint(user='bob')
+        self.switch(True, user='bob')
         self.authorize(self.oauth_token(username='bob'))
         self.assertEqual(_body(get_agent_access.handler(_cognito_event('alice'), None))[1]['agents'], [])
 
     def test_rename_and_lower_an_oauth_agent(self):
+        self.switch(True)
         self.authorize(self.oauth_token())
         status, view = _body(update_agent.handler(_cognito_event('alice', {
             'agent_id': OAUTH_AGENT, 'label': 'Claude (work)', 'access': 'read_only'}), None))
@@ -347,6 +352,7 @@ class SettingsEndpointTests(_AccessCase):
 
     def test_raising_an_oauth_agent_does_not_exceed_its_scopes(self):
         token = self.oauth_token(scope='cabal-mcp/mail.read')
+        self.switch(True)
         self.authorize(token)
         update_agent.handler(_cognito_event('alice', {
             'agent_id': OAUTH_AGENT, 'access': 'read_flag'}), None)
@@ -362,6 +368,7 @@ class SettingsEndpointTests(_AccessCase):
         self.assertEqual(self.authorize(grant['token'])['context']['access'], 'read_only')
 
     def test_update_validation(self):
+        self.switch(True)
         self.authorize(self.oauth_token())
         for body in ({'agent_id': OAUTH_AGENT}, {'agent_id': 'nope', 'label': 'x'},
                      {'agent_id': OAUTH_AGENT, 'access': 'admin'},
@@ -371,6 +378,7 @@ class SettingsEndpointTests(_AccessCase):
 
     def test_update_or_remove_someone_elses_agent_is_not_found(self):
         grant = self.mint(user='bob')
+        self.switch(True, user='bob')
         self.authorize(self.oauth_token(username='bob'))
         for handler, body in ((update_agent.handler, {'agent_id': grant['grant_id'], 'label': 'x'}),
                               (update_agent.handler, {'agent_id': OAUTH_AGENT, 'label': 'x'}),
@@ -405,6 +413,7 @@ class SettingsEndpointTests(_AccessCase):
 
 class AuthorizerSwitchTests(_AccessCase):
     def test_audit_mode_admits_an_off_user_and_logs(self):
+        self.audit()
         grant = self.mint()
         policy = self.authorize(grant['token'])
         self.assertEqual(policy['principalId'], 'alice')
@@ -415,6 +424,7 @@ class AuthorizerSwitchTests(_AccessCase):
                       'reason=agent access off', self.lines)
 
     def test_audit_mode_admits_when_the_settings_read_fails(self):
+        self.audit()
         grant = self.mint()
         self.access.fail_reads = True
         self.assertEqual(self.authorize(grant['token'])['principalId'], 'alice')
@@ -423,7 +433,6 @@ class AuthorizerSwitchTests(_AccessCase):
         self.assertEqual(self.access.puts, [])
 
     def test_enforced_refuses_an_off_user(self):
-        self.enforce()
         grant = self.mint()
         self.refused(grant['token'])
         self.refused(self.oauth_token())
@@ -432,7 +441,6 @@ class AuthorizerSwitchTests(_AccessCase):
                       'reason=agent access off', self.lines)
 
     def test_enforced_refuses_when_the_settings_read_fails(self):
-        self.enforce()
         self.switch(True)
         grant = self.mint()
         self.access.fail_reads = True
@@ -440,7 +448,6 @@ class AuthorizerSwitchTests(_AccessCase):
         self.refused(self.oauth_token())
 
     def test_enforced_admits_an_on_user_and_switching_back_restores(self):
-        self.enforce()
         grant = self.mint()
         token = self.oauth_token()
         self.switch(True)
@@ -455,12 +462,13 @@ class AuthorizerSwitchTests(_AccessCase):
         self.assertFalse(any('would_block' in line for line in self.lines))
 
     def test_the_switch_is_per_user(self):
-        self.enforce()
         self.switch(True, user='bob')
         self.refused(self.mint()['token'])
 
     def test_no_log_line_carries_a_token(self):
         grant = self.mint()
+        self.refused(grant['token'])
+        self.switch(True)
         self.authorize(grant['token'])
         self.assertTrue(self.lines)
         self.assertFalse(any(grant['token'] in line for line in self.lines))
@@ -539,6 +547,7 @@ class AuthorizerOAuthRowTests(_AccessCase):
         self.assertEqual((listed[0]['revoked'], listed[0]['live']), (False, True))
 
     def test_removal_is_enforced_in_audit_mode(self):
+        self.audit()
         token = self.oauth_token()
         self.authorize(token)
         self.switch(False)

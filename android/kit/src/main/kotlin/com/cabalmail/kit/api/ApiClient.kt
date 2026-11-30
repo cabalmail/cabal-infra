@@ -4,6 +4,11 @@ import com.cabalmail.kit.CabalmailException
 import com.cabalmail.kit.auth.AuthService
 import com.cabalmail.kit.models.Address
 import com.cabalmail.kit.models.AddressList
+import com.cabalmail.kit.models.Agent
+import com.cabalmail.kit.models.AgentAccessLevel
+import com.cabalmail.kit.models.AgentAccessSettings
+import com.cabalmail.kit.models.AgentAccessWire
+import com.cabalmail.kit.models.AgentWire
 import com.cabalmail.kit.models.AllowancesReply
 import com.cabalmail.kit.models.Attachment
 import com.cabalmail.kit.models.AttachmentList
@@ -16,6 +21,7 @@ import com.cabalmail.kit.models.FolderList
 import com.cabalmail.kit.models.FolderStatus
 import com.cabalmail.kit.models.MessageContent
 import com.cabalmail.kit.models.MessagePage
+import com.cabalmail.kit.models.MintedAgentToken
 import com.cabalmail.kit.models.MyDomains
 import com.cabalmail.kit.models.NavState
 import com.cabalmail.kit.models.PoolUser
@@ -977,6 +983,66 @@ class ApiClient(
                 bodyJson.encodeToJsonElement(state.copy(updatedAt = null)).jsonObject,
             )
         return decode(call(HttpMethod.Put, "set_nav_state", body = body))
+    }
+
+    // --------------------------------------------------------- agent access
+
+    /*
+     * The Agents settings screen (`docs/1.x/agent-access-settings-plan.md`,
+     * `docs/agent-access.md`): the per-user switch for the MCP server, the
+     * agents that can reach the mailbox, and minting a token for a new one.
+     * The siblings of the Apple kit's `URLSessionApiClient+Agents.swift`.
+     */
+
+    /** The switch and every agent, newest first, removed and expired ones included. */
+    suspend fun getAgentAccess(): AgentAccessSettings =
+        decode<AgentAccessWire>(call(HttpMethod.Get, "get_agent_access")).toSettings()
+
+    /** Turns agent access on or off. Off pauses every agent; none is removed. */
+    suspend fun setAgentAccess(enabled: Boolean) {
+        call(HttpMethod.Post, "set_agent_access", body = buildJsonObject { put("enabled", enabled) })
+    }
+
+    /** Renames a live agent, changes its access, or both; answers the agent as it now stands. */
+    suspend fun updateAgent(
+        agentId: String,
+        label: String? = null,
+        access: AgentAccessLevel? = null,
+    ): Agent {
+        val body =
+            buildJsonObject {
+                put("agent_id", agentId)
+                label?.let { put("label", it) }
+                access?.let { put("access", it.wireValue) }
+            }
+        return decode<AgentWire>(call(HttpMethod.Post, "update_agent", body = body)).toAgent()
+            ?: throw CabalmailException.DecodingError("Missing agent in response")
+    }
+
+    /** Removes an agent. The server keeps the record, so it lists as removed. */
+    suspend fun revokeAgent(agentId: String) {
+        call(HttpMethod.Post, "revoke_agent", body = buildJsonObject { put("agent_id", agentId) })
+    }
+
+    /** Mints a token for a new agent. The token is in this reply and nowhere else. */
+    suspend fun mintAgentToken(
+        label: String,
+        access: AgentAccessLevel,
+        expiresInDays: Int,
+    ): MintedAgentToken {
+        val body =
+            buildJsonObject {
+                put("label", label)
+                put("access", access.wireValue)
+                put("expires_in_days", expiresInDays)
+            }
+        val wire = decode<AgentWire>(call(HttpMethod.Post, "new_agent_grant", body = body))
+        val agent = wire.toAgent()
+        val token = wire.token?.takeIf { it.isNotEmpty() }
+        if (agent == null || token == null) {
+            throw CabalmailException.DecodingError("Missing token in response")
+        }
+        return MintedAgentToken(agent = agent, token = token, mcpUrl = wire.mcpUrl?.takeIf { it.isNotEmpty() })
     }
 
     // ----------------------------------------------------------------- push

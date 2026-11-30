@@ -33,7 +33,7 @@ struct FlagFilterPillModel {
 ///
 /// With only the built-in flag in Settings > Flags the pill is the toggle
 /// it always was. Once there is a flag of the user's own, a tap or a click
-/// opens a menu instead (no chevron, no second gesture): a row for every
+/// opens a menu instead (marked by a chevron, no second gesture): a row for every
 /// flag in the palette's order, then Any flag, then Clear filter. The
 /// folder list and the feed list draw it the same way from this.
 ///
@@ -132,9 +132,11 @@ enum FlagFilterMenuPolicy {
 
     /// The pill above the Flagged view's list, or nil while there is
     /// nothing to pick between. The view is always narrowed to something,
-    /// Any flag until the user picks, so the pill is always lit, and its
-    /// rows are every flag of the palette in its order and then Any flag,
-    /// which is the way back: there is no Clear filter. `count` is how many
+    /// Any flag until the user picks. Any flag is the view's own default,
+    /// so the pill is unlit on it and lit on a pick: a filled pill means
+    /// the list is narrower than the view's name says. Its rows are every
+    /// flag of the palette in its order and then Any flag, which is the way
+    /// back: there is no Clear filter. `count` is how many
     /// items the pick finds, nil until the view has it.
     static func flaggedViewPill(
         palette: [FlagPaletteEntry], current: FlagCriterion, count: Int?
@@ -145,7 +147,7 @@ enum FlagFilterMenuPolicy {
         guard pickedCustom || !FlagPalette.keywordEntries(in: palette).isEmpty else { return nil }
         let name = Self.name(of: current, palette: palette)
         return FlagFilterPillModel(
-            label: current == builtIn ? name : drawn(name), name: name, isOn: true, count: count,
+            label: current == builtIn ? name : drawn(name), name: name, isOn: current != .any, count: count,
             reservedCount: nil, rows: rows(palette: palette, current: current).filter { $0.option != .clear }
         )
     }

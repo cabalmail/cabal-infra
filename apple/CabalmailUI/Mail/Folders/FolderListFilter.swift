@@ -51,6 +51,14 @@ struct FolderListFilter: Equatable {
             case .unread:     return "Unread"
             }
         }
+
+        /// The pill's glyph while unlit (`FilterPillGlyph`).
+        var systemImage: String {
+            switch self {
+            case .subscribed: return FilterPillGlyph.subscribed
+            case .unread:     return FilterPillGlyph.unread
+            }
+        }
     }
 
     func isOn(_ pill: Pill) -> Bool {

@@ -4,10 +4,11 @@ import AppKit
 import CabalmailKit
 @testable import CabalmailUI
 
-/// `FlagFilterPill`, the Flagged pill as a menu, takes the room of the
-/// plain `FilterPill` beside it. The bar's pills stack when the row stops
-/// fitting (`FilterPillStrip`), so a menu that measured wider, by a chevron
-/// or a bezel, would stack them sooner and move the list.
+/// `FlagFilterPill`, the Flagged pill as a menu, is the plain `FilterPill`
+/// beside it plus the face's own chevron, and nothing more. The bar's pills
+/// stack when the row stops fitting (`FilterPillStrip`), so a menu that also
+/// drew the system's chevron or a bezel would stack them sooner and move
+/// the list.
 @MainActor
 final class FlagFilterPillTests: XCTestCase {
     private func menuPill(_ label: String, isOn: Bool, count: Int?, reserved: Int? = nil) -> FlagFilterPill {
@@ -26,16 +27,32 @@ final class FlagFilterPillTests: XCTestCase {
         NSHostingController(rootView: view).sizeThatFits(in: NSSize(width: width, height: 10_000))
     }
 
-    func testTheMenuPillIsTheSizeOfThePlainPill() {
+    func testTheMenuPillIsItsFaceAndNoMore() {
         for (label, isOn, count) in [("Flagged", false, 128), ("Flagged", true, 128), ("Later", true, 7)] {
-            let plain = size(of: FilterPill(label: label, isOn: isOn, count: count, identifier: "probe") {})
+            let face = size(of: FilterPillFace(
+                label: label, isOn: isOn, count: count, systemImage: FilterPillGlyph.flagged, opensMenu: true
+            ))
             let menu = size(of: menuPill(label, isOn: isOn, count: count))
 
-            XCTAssertEqual(menu.width, plain.width, accuracy: 0.5, "\(label) \(isOn): a chevron or a bezel adds width")
-            XCTAssertEqual(menu.height, plain.height, accuracy: 0.5, "\(label) \(isOn)")
+            XCTAssertEqual(
+                menu.width, face.width, accuracy: 0.5, "\(label) \(isOn): a system chevron or a bezel adds width"
+            )
+            XCTAssertEqual(menu.height, face.height, accuracy: 0.5, "\(label) \(isOn)")
         }
-        let bare = size(of: FilterPill(label: "Later", isOn: true, identifier: "probe") {})
-        XCTAssertEqual(size(of: menuPill("Later", isOn: true, count: nil)).width, bare.width, accuracy: 0.5)
+    }
+
+    /// The chevron is what tells the menu pill from the toggle beside it;
+    /// it takes some room, and the pill keeps the toggle's height.
+    func testTheMenuPillIsTheTogglePlusItsChevron() {
+        for isOn in [false, true] {
+            let plain = size(of: FilterPill(
+                label: "Flagged", isOn: isOn, count: 128, systemImage: FilterPillGlyph.flagged, identifier: "probe"
+            ) {})
+            let menu = size(of: menuPill("Flagged", isOn: isOn, count: 128))
+
+            XCTAssertGreaterThan(menu.width, plain.width + 4, "lit \(isOn): no chevron drawn")
+            XCTAssertEqual(menu.height, plain.height, accuracy: 0.5, "lit \(isOn)")
+        }
     }
 
     /// Two things hold the line, the face's fixed size and the menu's, and
