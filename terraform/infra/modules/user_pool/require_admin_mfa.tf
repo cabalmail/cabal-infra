@@ -11,6 +11,12 @@
 * so an enforced un-enrolled user cannot sign in to enroll and
 * requires operator intervention.
 *
+* The same trigger also carries the agent access gate (PR 4 of
+* docs/1.x/agent-access-settings-plan.md): a sign-in or refresh through
+* cabal_mcp_client, the claude.ai connector, is refused while the user's
+* agent access switch in cabal-agent-access is off. It enforces unless
+* var.enforce_agent_access_toggle is false, matching the /mcp authorizer.
+*
 * Bootstrap mirrors check_invite.tf: a placeholder zip is self-seeded on
 * first apply so Terraform does not chicken-and-egg against app.yml, and
 * the placeholder is a pure pass-through (tokens flow untouched until
@@ -23,6 +29,10 @@ locals {
   # reference the client resource directly (pool -> trigger -> client ->
   # pool would be a Terraform cycle), so it resolves the id at runtime.
   mfa_enroll_client_param = "/cabal/mfa_enroll_client_id"
+
+  # The claude.ai connector's client id, for the agent access gate; same
+  # cycle as above (cabal_mcp_client is in main.tf).
+  mcp_client_param = "/cabal/mcp_client_id"
 }
 
 # Self-service escape hatch for the gates above: a dedicated app client
@@ -59,6 +69,14 @@ resource "aws_ssm_parameter" "mfa_enroll_client_id" {
   description = "App client id the require_admin_mfa trigger passes for self-service TOTP enrollment"
   type        = "String"
   value       = aws_cognito_user_pool_client.mfa_enroll.id
+}
+
+resource "aws_ssm_parameter" "mcp_client_id" {
+  #checkov:skip=CKV2_AWS_34: an app client id is public configuration (OAuth discovery and config.json carry it), not a secret; plaintext String is deliberate
+  name        = local.mcp_client_param
+  description = "App client id of cabal_mcp_client, which the require_admin_mfa trigger gates on agent access"
+  type        = "String"
+  value       = aws_cognito_user_pool_client.mcp.id
 }
 
 data "archive_file" "require_admin_mfa_placeholder" {
@@ -125,11 +143,20 @@ resource "aws_iam_role_policy" "require_admin_mfa" {
         Resource = aws_cognito_user_pool.users.arn
       },
       {
-        # Runtime lookup of the enrollment client id (cycle note on the
-        # locals block above).
+        # Runtime lookup of the enrollment and claude.ai connector client
+        # ids (cycle note on the locals block above).
+        Effect = "Allow"
+        Action = "ssm:GetParameter"
+        Resource = [
+          "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.mfa_enroll_client_param}",
+          "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.mcp_client_param}",
+        ]
+      },
+      {
+        # The agent access gate reads one item: the user's settings row.
         Effect   = "Allow"
-        Action   = "ssm:GetParameter"
-        Resource = "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.mfa_enroll_client_param}"
+        Action   = "dynamodb:GetItem"
+        Resource = "arn:aws:dynamodb:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:table/cabal-agent-access"
       },
       {
         # Bare group ARN, no ":*" suffix: the log-group resource grammar
@@ -218,6 +245,12 @@ resource "aws_lambda_function" "require_admin_mfa" {
       # on the locals block above). Unset or unreadable disables the
       # escape hatch; blocked sign-ins then behave as before.
       MFA_ENROLL_CLIENT_PARAM = local.mfa_enroll_client_param
+      # The agent access gate: which client it applies to (cycle note on
+      # the locals block above), where the switch lives, and whether it
+      # refuses ("false" is audit mode, as on authorize_agent).
+      MCP_CLIENT_PARAM            = local.mcp_client_param
+      AGENT_ACCESS_TABLE          = "cabal-agent-access"
+      ENFORCE_AGENT_ACCESS_TOGGLE = var.enforce_agent_access_toggle ? "true" : "false"
     }
   }
 

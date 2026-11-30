@@ -23,6 +23,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 ENROLL_CLIENT_ID = 'enroll-client-123'
 NORMAL_CLIENT_ID = 'admin-client-456'
+MCP_CLIENT_ID = 'mcp-client-789'
+ENROLL_PARAM = '/cabal/mfa_enroll_client_id'
+MCP_PARAM = '/cabal/mcp_client_id'
 
 
 class _FakeCognito:
@@ -39,25 +42,47 @@ class _FakeCognito:
 
 
 class _FakeSsm:
-    '''get_parameter returning a canned value or raising per test.'''
+    '''get_parameter returning each parameter's canned value, or raising,
+    per test; `calls` counts reads by parameter name.'''
 
     def __init__(self):
-        self.value = ENROLL_CLIENT_ID
+        self.values = {}
         self.error = None
-        self.calls = 0
+        self.calls = {}
 
-    def get_parameter(self, **_kwargs):
-        self.calls += 1
+    def get_parameter(self, **kwargs):
+        name = kwargs['Name']
+        self.calls[name] = self.calls.get(name, 0) + 1
         if self.error:
             raise self.error
-        return {'Parameter': {'Value': self.value}}
+        return {'Parameter': {'Value': self.values[name]}}
+
+
+class _FakeDynamo:
+    '''get_item backed by a settings item set per test.'''
+
+    def __init__(self):
+        self.item = None
+        self.error = None
+        self.requests = []
+
+    def get_item(self, **kwargs):
+        self.requests.append(kwargs)
+        if self.error:
+            raise self.error
+        return {'Item': self.item} if self.item is not None else {}
 
 
 FAKE_COGNITO = _FakeCognito()
 FAKE_SSM = _FakeSsm()
+FAKE_DYNAMO = _FakeDynamo()
 
 _boto3 = types.ModuleType('boto3')
-_boto3.client = lambda name: FAKE_COGNITO if name == 'cognito-idp' else FAKE_SSM
+_boto3.client = lambda name: {
+    'cognito-idp': FAKE_COGNITO,
+    'ssm': FAKE_SSM,
+    'dynamodb': FAKE_DYNAMO,
+}[name]
 sys.modules['boto3'] = _boto3
 
 import function  # pylint: disable=wrong-import-position
@@ -71,7 +96,9 @@ def _reload(**env):
         'ENFORCE_USER_MFA': 'true',
         'EXEMPT_USERS': 'master,dmarc',
         'GRACE_HOURS': '48',
-        'MFA_ENROLL_CLIENT_PARAM': '/cabal/mfa_enroll_client_id',
+        'MFA_ENROLL_CLIENT_PARAM': ENROLL_PARAM,
+        'MCP_CLIENT_PARAM': MCP_PARAM,
+        'ENFORCE_AGENT_ACCESS_TOGGLE': None,
     }
     defaults.update(env)
     for key in list(defaults):
@@ -81,9 +108,12 @@ def _reload(**env):
     os.environ.update(defaults)
     FAKE_COGNITO.user = {}
     FAKE_COGNITO.error = None
-    FAKE_SSM.value = ENROLL_CLIENT_ID
+    FAKE_SSM.values = {ENROLL_PARAM: ENROLL_CLIENT_ID, MCP_PARAM: MCP_CLIENT_ID}
     FAKE_SSM.error = None
-    FAKE_SSM.calls = 0
+    FAKE_SSM.calls = {}
+    FAKE_DYNAMO.item = None
+    FAKE_DYNAMO.error = None
+    FAKE_DYNAMO.requests = []
     importlib.reload(function)
 
 
@@ -154,14 +184,14 @@ class RequireAdminMfaTests(unittest.TestCase):
         for _ in range(3):
             with self.assertRaises(Exception):
                 function.handler(_event(), None)
-        self.assertEqual(FAKE_SSM.calls, 1)
+        self.assertEqual(FAKE_SSM.calls.get(ENROLL_PARAM), 1)
 
     def test_param_unset_blocks_without_ssm_call(self):
         _reload(MFA_ENROLL_CLIENT_PARAM=None)
         FAKE_COGNITO.user = _user()
         with self.assertRaises(Exception):
             function.handler(_event(client_id=ENROLL_CLIENT_ID), None)
-        self.assertEqual(FAKE_SSM.calls, 0)
+        self.assertEqual(FAKE_SSM.calls.get(ENROLL_PARAM, 0), 0)
 
     def test_audit_mode_still_passes_unenrolled(self):
         _reload(ENFORCE_USER_MFA='false')
@@ -174,7 +204,7 @@ class RequireAdminMfaTests(unittest.TestCase):
         FAKE_COGNITO.user = _user(created_hours_ago=1)
         event = _event()
         self.assertIs(function.handler(event, None), event)
-        self.assertEqual(FAKE_SSM.calls, 0)
+        self.assertEqual(FAKE_SSM.calls.get(ENROLL_PARAM, 0), 0)
 
     def test_exempt_user_passes_without_lookup(self):
         _reload()
@@ -187,6 +217,101 @@ class RequireAdminMfaTests(unittest.TestCase):
         FAKE_COGNITO.error = RuntimeError('throttled')
         event = _event()
         self.assertIs(function.handler(event, None), event)
+
+
+def _enabled(value=True):
+    return {'user': {'S': 'claude'}, 'sk': {'S': 'settings'}, 'enabled': {'BOOL': value}}
+
+
+class AgentAccessGateTests(unittest.TestCase):
+    '''The claude.ai connector's sign-ins and refreshes need agent access on.'''
+
+    def setUp(self):
+        _reload()
+        FAKE_COGNITO.user = _user(mfa=['SOFTWARE_TOKEN_MFA'])
+
+    def mcp_event(self, **kwargs):
+        return _event(client_id=MCP_CLIENT_ID, **kwargs)
+
+    def test_switch_on_passes(self):
+        FAKE_DYNAMO.item = _enabled()
+        event = self.mcp_event()
+        self.assertIs(function.handler(event, None), event)
+        request = FAKE_DYNAMO.requests[0]
+        self.assertEqual(request['TableName'], 'cabal-agent-access')
+        self.assertEqual(request['Key'], {'user': {'S': 'claude'}, 'sk': {'S': 'settings'}})
+        self.assertTrue(request['ConsistentRead'])
+
+    def test_switch_off_refuses_with_the_setting_named(self):
+        FAKE_DYNAMO.item = _enabled(False)
+        with self.assertRaises(function.AgentAccessOff) as ctx:
+            function.handler(self.mcp_event(), None)
+        self.assertIn('Allow agents', str(ctx.exception))
+        self.assertFalse(str(ctx.exception).endswith('.'))
+
+    def test_no_settings_row_is_off(self):
+        with self.assertRaises(function.AgentAccessOff):
+            function.handler(self.mcp_event(), None)
+
+    def test_only_a_json_true_is_on(self):
+        FAKE_DYNAMO.item = {'enabled': {'S': 'true'}}
+        with self.assertRaises(function.AgentAccessOff):
+            function.handler(self.mcp_event(), None)
+
+    def test_refresh_is_refused_too(self):
+        with self.assertRaises(function.AgentAccessOff):
+            function.handler(self.mcp_event(trigger='TokenGeneration_RefreshTokens'), None)
+
+    def test_other_clients_are_not_checked(self):
+        FAKE_DYNAMO.error = AssertionError('must not be called')
+        for client in (NORMAL_CLIENT_ID, ENROLL_CLIENT_ID, ''):
+            event = _event(client_id=client)
+            self.assertIs(function.handler(event, None), event)
+
+    def test_audit_mode_logs_and_passes(self):
+        _reload(ENFORCE_AGENT_ACCESS_TOGGLE='false')
+        FAKE_COGNITO.user = _user(mfa=['SOFTWARE_TOKEN_MFA'])
+        event = self.mcp_event()
+        self.assertIs(function.handler(event, None), event)
+
+    def test_any_value_but_false_enforces(self):
+        for value in ('true', '', '0', 'no'):
+            _reload(ENFORCE_AGENT_ACCESS_TOGGLE=value)
+            FAKE_COGNITO.user = _user(mfa=['SOFTWARE_TOKEN_MFA'])
+            with self.assertRaises(function.AgentAccessOff, msg=value):
+                function.handler(self.mcp_event(), None)
+
+    def test_a_failed_read_fails_open(self):
+        FAKE_DYNAMO.error = RuntimeError('throttled')
+        event = self.mcp_event()
+        self.assertIs(function.handler(event, None), event)
+
+    def test_unreadable_client_id_skips_the_gate_and_retries(self):
+        FAKE_SSM.error = RuntimeError('throttled')
+        event = self.mcp_event()
+        self.assertIs(function.handler(event, None), event)
+        self.assertEqual(FAKE_DYNAMO.requests, [])
+        FAKE_SSM.error = None
+        with self.assertRaises(function.AgentAccessOff):
+            function.handler(self.mcp_event(), None)
+
+    def test_param_unset_skips_the_gate(self):
+        _reload(MCP_CLIENT_PARAM=None)
+        FAKE_COGNITO.user = _user(mfa=['SOFTWARE_TOKEN_MFA'])
+        event = self.mcp_event()
+        self.assertIs(function.handler(event, None), event)
+        self.assertEqual(FAKE_DYNAMO.requests, [])
+
+    def test_exempt_users_skip_the_gate(self):
+        FAKE_DYNAMO.error = AssertionError('must not be called')
+        event = self.mcp_event(username='master')
+        self.assertIs(function.handler(event, None), event)
+
+    def test_switch_on_still_needs_mfa(self):
+        FAKE_DYNAMO.item = _enabled()
+        FAKE_COGNITO.user = _user()
+        with self.assertRaises(function.AdminMfaRequired):
+            function.handler(self.mcp_event(), None)
 
 
 if __name__ == '__main__':

@@ -12,8 +12,8 @@ or controllable from a client today.
 |---|---|---|
 | 1 | Server side: `cabal-agent-access` table, four endpoints, the authorizer reads the switch in audit mode and keeps a row per OAuth agent | Done (#2635) |
 | 2 | Apple: Agents screen in Settings; `config.json` carries `mcp_client_id` for the claude.ai steps | Done (#2636) |
-| 3 | Enforce the switch: `ENFORCE_AGENT_ACCESS_TOGGLE` defaults to on | In review (draft) |
-| 4 | Pre-token-generation gate: refuse a new OAuth sign-in while the switch is off | Not started |
+| 3 | Enforce the switch: `ENFORCE_AGENT_ACCESS_TOGGLE` defaults to on | Done (#2637) |
+| 4 | Pre-token-generation gate: refuse a claude.ai sign-in or refresh while the switch is off | In review |
 | 5 | Android: Agents screen in Settings | Not started |
 
 The web and Linux clients are out of scope.
@@ -122,7 +122,12 @@ covers a session the authorizer never saw.
    puts an environment back in audit mode if it has to be undone.
 4. **PR 4** stops claude.ai signing in at all while the switch is off, so the
    connector fails at sign-in with a clear message rather than at the first
-   tool call.
+   tool call. It lives in `require_admin_mfa`, the pool's one
+   pre-token-generation trigger, and applies only to `cabal_mcp_client`,
+   whose id it reads from SSM (`/cabal/mcp_client_id`) because the trigger
+   cannot reference a client of its own pool. It refuses refreshes too, which
+   pauses a connected connector without spending its refresh token. A failed
+   read fails open there, since the authorizer already refuses it.
 
 ## Open items
 
