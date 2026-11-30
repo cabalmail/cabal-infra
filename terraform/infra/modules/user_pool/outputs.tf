@@ -67,8 +67,9 @@ output "mcp_client_id" {
 # BASELINE.md, "OAC migration").
 output "mcp_scopes" {
   value = {
-    read = "${local.mcp_resource_server_identifier}/${local.mcp_read_scope_name}"
-    flag = "${local.mcp_resource_server_identifier}/${local.mcp_flag_scope_name}"
+    read  = "${local.mcp_resource_server_identifier}/${local.mcp_read_scope_name}"
+    flag  = "${local.mcp_resource_server_identifier}/${local.mcp_flag_scope_name}"
+    write = "${local.mcp_resource_server_identifier}/${local.mcp_write_scope_name}"
   }
-  description = "The full MCP scope strings (resource-server identifier/scope): read, which every MCP access token must carry, and flag, which beside it lets the token add the user's custom flags"
+  description = "The full MCP scope strings (resource-server identifier/scope): read, which every MCP access token must carry; flag, which beside it lets the token add the user's custom flags; and write, which beside both lets it mark mail read or unread and move it between allowed folders"
 }

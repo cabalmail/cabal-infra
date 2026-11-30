@@ -1,7 +1,7 @@
 '''Unit tests for the /mcp handler (lambda/api/mcp/function.py and its sibling
 mail_text.py): the JSON-RPC surface, the grant's folder scope, the read-only
-guarantees, the one write (add_flag) and who is offered it, attachments, and
-the repairs to badly built message bodies.
+guarantees, the writes (add_flag, mark_read, move_messages) and who is offered
+each, attachments, and the repairs to badly built message bodies.
 
 No pytest harness in this repo; run under the stdlib:
 
@@ -13,9 +13,9 @@ needs no AWS access and never dials an IMAP server. The handler's IMAP client
 is replaced with a fake that records how it was opened and every command sent,
 so the tests can pin the property the endpoint exists to keep: an agent's read
 selects read-only, fetches with PEEK, and issues no command that writes; the
-only read-write selection is add_flag's, and it sends nothing but UID STORE
-+FLAGS of a palette slot. The flag palette is read from a fake preferences
-table.'''
+only read-write selections are the write tools', and each sends only its own
+change (a palette slot, \\Seen, or a UID MOVE between granted folders). The
+flag palette is read from a fake preferences table.'''
 import base64
 import datetime
 import importlib.util
@@ -280,6 +280,36 @@ class FlaggingImap(FakeImap):
         return {uid: tuple(flags) for uid in messages if uid in self.existing}
 
 
+class MarkingImap(FakeImap):
+    '''FakeImap that answers add_flags and remove_flags on a read-write
+    selection, returning the flags of each message that exists.'''
+
+    def __init__(self, existing=(), **kwargs):
+        super().__init__(**kwargs)
+        self.existing = set(existing)
+
+    def add_flags(self, messages, flags, silent=False):
+        self.commands.append(('add_flags', list(messages), list(flags), silent))
+        return {uid: tuple(flags) for uid in messages if uid in self.existing}
+
+    def remove_flags(self, messages, flags, silent=False):
+        self.commands.append(('remove_flags', list(messages), list(flags), silent))
+        return {uid: () for uid in messages if uid in self.existing}
+
+
+class MovingImap(FakeImap):
+    '''FakeImap that answers MOVE, optionally refusing it.'''
+
+    def __init__(self, move_error=None, **kwargs):
+        super().__init__(**kwargs)
+        self.move_error = move_error
+
+    def move(self, messages, folder):
+        self.commands.append(('move', list(messages), folder))
+        if self.move_error is not None:
+            raise self.move_error
+
+
 class _Opener:
     def __init__(self, client):
         self.client = client
@@ -296,6 +326,8 @@ class _Opener:
 GRANT = {'user': 'alice', 'grant_id': '0123456789abcdef',
          'access': 'read_only', 'folders': 'INBOX'}
 FLAG_GRANT = dict(GRANT, access='read_flag')
+WRITE_GRANT = dict(GRANT, access='read_write', folders='INBOX,Archive,Lists/News',
+                   capabilities='flag,mark_read,move')
 
 PALETTE = json.dumps([
     {'slot': '\\Flagged', 'label': 'Flagged', 'color': 'yellow'},
@@ -442,6 +474,7 @@ class ProtocolTests(unittest.TestCase):
 
 
 READ_TOOLS = {'list_folders', 'list_messages', 'get_message', 'get_attachment', 'list_flags'}
+WRITE_TOOLS = {'add_flag', 'mark_read', 'move_messages'}
 
 
 class ToolSurfaceTests(unittest.TestCase):
@@ -458,18 +491,50 @@ class ToolSurfaceTests(unittest.TestCase):
         self.assertIn('Read-only', instructions)
 
     def test_a_flagging_grant_is_also_offered_add_flag(self):
-        for access in ('read_flag', 'read_write'):
-            tools = _body(function.handler(_event(_rpc('tools/list'), grant=dict(
-                GRANT, access=access)), None))['result']['tools']
-            names = {tool['name'] for tool in tools}
-            self.assertEqual(names, READ_TOOLS | {'add_flag'}, access)
-            add_flag = next(tool for tool in tools if tool['name'] == 'add_flag')
-            self.assertFalse(add_flag['annotations']['readOnlyHint'])
-            self.assertFalse(add_flag['annotations']['destructiveHint'])
+        tools = _body(function.handler(_event(_rpc('tools/list'), grant=FLAG_GRANT),
+                                       None))['result']['tools']
+        names = {tool['name'] for tool in tools}
+        self.assertEqual(names, READ_TOOLS | {'add_flag'})
+        add_flag = next(tool for tool in tools if tool['name'] == 'add_flag')
+        self.assertFalse(add_flag['annotations']['readOnlyHint'])
+        self.assertFalse(add_flag['annotations']['destructiveHint'])
         instructions = _body(function.handler(_event(_rpc('initialize', {}), grant=FLAG_GRANT),
                                               None))['result']['instructions']
         self.assertIn('custom flags', instructions)
+        self.assertIn('cannot remove a flag, mark messages read', instructions)
         self.assertNotIn('Read-only', instructions)
+
+    def test_a_read_write_grant_is_offered_every_write(self):
+        # With the authorizer's capability list, and without it (the access
+        # level's preset stands in).
+        for grant in (WRITE_GRANT, {k: v for k, v in WRITE_GRANT.items()
+                                    if k != 'capabilities'}):
+            tools = _body(function.handler(_event(_rpc('tools/list'), grant=grant),
+                                           None))['result']['tools']
+            names = [tool['name'] for tool in tools]
+            self.assertEqual(set(names), READ_TOOLS | WRITE_TOOLS)
+            self.assertEqual(names[-3:], ['add_flag', 'mark_read', 'move_messages'])
+            for tool in tools[-3:]:
+                self.assertFalse(tool['annotations']['readOnlyHint'], tool['name'])
+                self.assertFalse(tool['annotations']['destructiveHint'], tool['name'])
+        instructions = _body(function.handler(_event(_rpc('initialize', {}), grant=WRITE_GRANT),
+                                              None))['result']['instructions']
+        self.assertIn('mark_read', instructions)
+        self.assertIn('move_messages', instructions)
+        self.assertNotIn('Read-only', instructions)
+
+    def test_the_capability_list_wins_over_the_access_level(self):
+        # An OAuth token's scopes can narrow a read_write row: the
+        # authorizer's list is what counts.
+        grant = function.Grant(dict(WRITE_GRANT, capabilities='flag'))
+        self.assertEqual({t['name'] for t in grant.tools()}, READ_TOOLS | {'add_flag'})
+        self.assertFalse(grant.can_mark_read or grant.can_move)
+        grant = function.Grant(dict(WRITE_GRANT, capabilities=''))
+        self.assertEqual({t['name'] for t in grant.tools()}, READ_TOOLS)
+        response = function.handler(_event(_call('move_messages', {
+            'ids': [1], 'destination': 'Archive'}), grant=dict(WRITE_GRANT, capabilities='flag')),
+                                    None)
+        self.assertEqual(_body(response)['error']['code'], -32602)
 
     def test_a_read_only_grant_cannot_call_add_flag(self):
         response = function.handler(_event(_call('add_flag', {
@@ -478,15 +543,21 @@ class ToolSurfaceTests(unittest.TestCase):
         for access in ('', 'read_only', 'READ_FLAG', 'admin'):
             grant = function.Grant(dict(GRANT, access=access))
             self.assertFalse(grant.can_flag, access)
+        for name, arguments in (('mark_read', {'ids': [1]}),
+                                ('move_messages', {'ids': [1], 'destination': 'Archive'})):
+            for grant in (GRANT, FLAG_GRANT):
+                response = function.handler(_event(_call(name, arguments), grant=grant), None)
+                self.assertEqual(_body(response)['error']['code'], -32602, (name, grant))
 
-    def test_source_writes_only_in_add_flag(self):
+    def test_source_writes_only_in_the_write_tools(self):
         '''A source scan, so a write command can't arrive in a code path the
-        behaviour tests don't reach: the one write is add_flags, sent on the
-        one read-write session (named `writer`), inside tool_add_flag.'''
+        behaviour tests don't reach: every write is sent on a read-write
+        session named `writer`, inside the write tool it belongs to, after
+        that tool checks its capability.'''
         with open(_FUNCTION_PATH, encoding='utf-8') as handle:
             source = handle.read()
         # Every read session in the handler is named `client`; the scan relies
-        # on that, and test_only_add_flag_opens_read_write pins it.
+        # on that, and test_only_the_write_tools_open_read_write pins it.
         self.assertGreaterEqual(source.count('client = get_imap_client('), 4)
         for command in WRITE_COMMANDS:
             self.assertIsNone(re.search(rf'client\.{command}\(', source), command)
@@ -494,28 +565,42 @@ class ToolSurfaceTests(unittest.TestCase):
         # since list.append is everywhere.
         imap_only = [c for c in WRITE_COMMANDS if c != 'append']
         writes = re.findall(r'(\w+)\.(' + '|'.join(imap_only) + r')\(', source)
-        self.assertEqual(writes, [('writer', 'add_flags')])
-        body = source[source.index('def tool_add_flag('):]
-        body = body[:body.index('\ndef ')]
-        self.assertIn('writer.add_flags(', body)
-        self.assertIn('if not grant.can_flag:', body)
+        self.assertEqual(writes, [('writer', 'add_flags'), ('writer', 'add_flags'),
+                                  ('writer', 'remove_flags'), ('writer', 'move')])
+        expected = {
+            'tool_add_flag': ('if not grant.can_flag:', ['writer.add_flags(']),
+            'tool_mark_read': ('if not grant.can_mark_read:',
+                               ['writer.add_flags(uids, [SEEN])',
+                                'writer.remove_flags(uids, [SEEN])']),
+            'tool_move_messages': ('if not grant.can_move:', ['writer.move(']),
+        }
+        for name, (guard, calls) in expected.items():
+            body = source[source.index(f'def {name}('):]
+            body = body[:body.index('\ndef ')]
+            self.assertIn(guard, body, name)
+            self.assertLess(body.index(guard), body.index('get_imap_client('), name)
+            for call in calls:
+                self.assertIn(call, body, name)
+        self.assertEqual(source.count('SEEN = '), 1)
+        self.assertIn("SEEN = b'\\\\Seen'", source)
         # Every body or header section is requested with PEEK (the b'BODY[]'
         # response key is how imapclient files a PEEK answer), and RFC822
         # only ever appears as RFC822.SIZE: a bare RFC822 fetch sets \\Seen.
         self.assertIsNone(re.search(r"(?<!b)'BODY\[", source))
         self.assertIsNone(re.search(r"'RFC822'", source))
 
-    def test_only_add_flag_opens_read_write(self):
+    def test_only_the_write_tools_open_read_write(self):
         '''get_imap_client's fourth argument is read_only; every call passes
-        True except the one in tool_add_flag.'''
+        True except the three write tools'.'''
         with open(_FUNCTION_PATH, encoding='utf-8') as handle:
             source = handle.read()
         calls = [c for c in re.findall(r'get_imap_client\(([^)]*)\)', source) if c.strip()]
-        self.assertGreaterEqual(len(calls), 5)
+        self.assertGreaterEqual(len(calls), 7)
         read_write = [c for c in calls if not c.replace(' ', '').endswith(',True')]
-        self.assertEqual(read_write, ['None, grant.user, folder, False'])
-        self.assertIn('writer = get_imap_client(None, grant.user, folder, False)', source)
-        self.assertEqual(source.count('writer = get_imap_client('), 1)
+        self.assertEqual(read_write, ['None, grant.user, folder, False',
+                                      'None, grant.user, folder, False',
+                                      'None, grant.user, source, False'])
+        self.assertEqual(source.count('writer = get_imap_client('), 3)
 
 
 # --- tools ------------------------------------------------------------------
@@ -909,7 +994,8 @@ class ListFlagsTests(_ImapCase):
         self.assertEqual(payload, {
             'custom_flags': [{'label': 'Follow up', 'keyword': 'cabal-flag-01'},
                              {'label': 'Seen by Claude', 'keyword': 'cabal-flag-03'}],
-            'can_add_flags': False})
+            'can_add_flags': False,
+            'can_mark_read': False})
         self.assertEqual(opener.opened, [])
         self.assertEqual(self.preferences.reads[0]['key'], {'user': 'alice'})
 
@@ -1013,6 +1099,132 @@ class AddFlagTests(_ImapCase):
         grant = function.Grant(GRANT)
         with self.assertRaises(function.ToolError):
             function.tool_add_flag(grant, {'ids': [1], 'flag': 'Seen by Claude'})
+        self.assertEqual(opener.opened, [])
+
+
+class MarkReadTests(_ImapCase):
+    def _mark(self, arguments, grant=None):
+        return function.handler(_event(_call('mark_read', arguments),
+                                       grant=WRITE_GRANT if grant is None else grant), None)
+
+    def test_marks_read_by_default(self):
+        lines = self.quiet()
+        client = MarkingImap(existing={4, 5})
+        opener = self.install(client)
+        result, payload = _tool_payload(self._mark({'ids': [5, 4, 6, 5]}))
+        self.assertFalse(result['isError'])
+        self.assertEqual(payload, {'folder': 'INBOX', 'read': True,
+                                   'marked_ids': [4, 5], 'not_found_ids': [6]})
+        self.assertEqual(opener.opened, [{'host': None, 'user': 'alice', 'folder': 'INBOX',
+                                          'read_only': False}])
+        self.assertEqual(client.commands, [('add_flags', [4, 5, 6], [b'\\Seen'], False)])
+        self.assertTrue(client.logged_out)
+        audit = json.loads(lines[-1])
+        self.assertEqual((audit['tool'], audit['message_ids'], audit['read'], audit['outcome']),
+                         ('mark_read', [5, 4, 6, 5], True, 'ok'))
+
+    def test_marks_unread_in_a_granted_folder(self):
+        lines = self.quiet()
+        client = MarkingImap(existing={9})
+        opener = self.install(client)
+        _, payload = _tool_payload(self._mark({'ids': [9], 'read': False,
+                                               'folder': 'Lists/News'}))
+        self.assertEqual(payload, {'folder': 'Lists/News', 'read': False,
+                                   'marked_ids': [9], 'not_found_ids': []})
+        self.assertEqual(opener.opened[0]['folder'], 'Lists.News')
+        self.assertEqual(client.commands, [('remove_flags', [9], [b'\\Seen'], False)])
+        self.assertFalse(json.loads(lines[-1])['read'])
+
+    def test_bad_arguments_never_reach_imap(self):
+        self.quiet()
+        opener = self.install(MarkingImap(existing={1}))
+        for arguments in ({'ids': []}, {'ids': None}, {'ids': [0]}, {'ids': ['one']},
+                          {'ids': list(range(1, 52))}, {'ids': [1], 'read': 'no'},
+                          {'ids': [1], 'read': 0}, {'ids': [1], 'folder': 'Sent'}):
+            result, _ = _tool_payload(self._mark(arguments))
+            self.assertTrue(result['isError'], arguments)
+        self.assertEqual(opener.opened, [])
+
+    def test_refused_even_by_the_handler_without_the_capability(self):
+        self.quiet()
+        opener = self.install(MarkingImap(existing={1}))
+        for context in (GRANT, FLAG_GRANT, dict(WRITE_GRANT, capabilities='flag,move')):
+            with self.assertRaises(function.ToolError):
+                function.tool_mark_read(function.Grant(context), {'ids': [1]})
+        self.assertEqual(opener.opened, [])
+
+
+class MoveMessagesTests(_ImapCase):
+    def _move(self, arguments, grant=None):
+        return function.handler(_event(_call('move_messages', arguments),
+                                       grant=WRITE_GRANT if grant is None else grant), None)
+
+    def test_moves_the_messages_that_exist(self):
+        lines = self.quiet()
+        client = MovingImap(fetch={3: {b'FLAGS': ()}, 7: {b'FLAGS': (b'\\Seen',)}})
+        opener = self.install(client)
+        result, payload = _tool_payload(self._move({'ids': [7, 3, 8],
+                                                    'destination': 'Lists/News'}))
+        self.assertFalse(result['isError'])
+        self.assertEqual(payload['folder'], 'INBOX')
+        self.assertEqual(payload['destination'], 'Lists/News')
+        self.assertEqual(payload['moved_ids'], [3, 7])
+        self.assertEqual(payload['not_found_ids'], [8])
+        self.assertIn('new ids', payload['note'])
+        self.assertEqual(opener.opened, [{'host': None, 'user': 'alice', 'folder': 'INBOX',
+                                          'read_only': False}])
+        # FLAGS only (no body, so nothing is marked read), then one UID MOVE.
+        self.assertEqual(client.commands, [('fetch', [3, 7, 8], ['FLAGS']),
+                                           ('move', [3, 7], 'Lists.News')])
+        self.assertTrue(client.logged_out)
+        audit = json.loads(lines[-1])
+        self.assertEqual((audit['tool'], audit['message_ids'], audit['destination'],
+                          audit['outcome']),
+                         ('move_messages', [7, 3, 8], 'Lists/News', 'ok'))
+
+    def test_nothing_found_sends_no_move(self):
+        self.quiet()
+        client = MovingImap()
+        self.install(client)
+        _, payload = _tool_payload(self._move({'ids': [1, 2], 'folder': 'Archive',
+                                               'destination': 'INBOX'}))
+        self.assertEqual((payload['moved_ids'], payload['not_found_ids']), ([], [1, 2]))
+        self.assertEqual(client.commands, [('fetch', [1, 2], ['FLAGS'])])
+
+    def test_both_folders_must_be_granted_and_differ(self):
+        self.quiet()
+        opener = self.install(MovingImap(fetch={1: {b'FLAGS': ()}}))
+        for arguments in ({'ids': [1], 'destination': 'Sent'},
+                          {'ids': [1], 'destination': 'Trash'},
+                          {'ids': [1], 'folder': 'Sent', 'destination': 'Archive'},
+                          {'ids': [1], 'destination': 'INBOX'},
+                          {'ids': [1]},
+                          {'ids': [1], 'destination': '../INBOX'},
+                          {'ids': [], 'destination': 'Archive'},
+                          {'ids': list(range(1, 52)), 'destination': 'Archive'}):
+            result, _ = _tool_payload(self._move(arguments))
+            self.assertTrue(result['isError'], arguments)
+        self.assertEqual(opener.opened, [])
+        _, text = _tool_payload(self._move({'ids': [1], 'destination': 'Sent'}))
+        self.assertIn('does not cover', text)
+
+    def test_a_refused_move_is_a_tool_error(self):
+        self.quiet()
+        client = MovingImap(fetch={1: {b'FLAGS': ()}},
+                            move_error=function.IMAPClientError('NO [TRYCREATE]'))
+        self.install(client)
+        result, text = _tool_payload(self._move({'ids': [1], 'destination': 'Archive'}))
+        self.assertTrue(result['isError'])
+        self.assertIn('would not move', text)
+        self.assertTrue(client.logged_out)
+
+    def test_refused_even_by_the_handler_without_the_capability(self):
+        self.quiet()
+        opener = self.install(MovingImap(fetch={1: {b'FLAGS': ()}}))
+        for context in (GRANT, FLAG_GRANT, dict(WRITE_GRANT, capabilities='flag,mark_read')):
+            with self.assertRaises(function.ToolError):
+                function.tool_move_messages(function.Grant(context),
+                                            {'ids': [1], 'destination': 'Archive'})
         self.assertEqual(opener.opened, [])
 
 

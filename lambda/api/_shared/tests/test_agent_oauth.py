@@ -71,9 +71,10 @@ RESOURCE = 'https://abc123.execute-api.us-east-1.amazonaws.com/prod/mcp'
 CONFIG = {'issuer': ISSUER, 'client_id': CLIENT_ID, 'scope': SCOPE,
           'resource_url': RESOURCE}
 FLAG_SCOPE = 'cabal-mcp/mail.flag'
+WRITE_SCOPE = 'cabal-mcp/mail.write'
 ENV = {'MCP_OAUTH_ISSUER': ISSUER, 'MCP_OAUTH_CLIENT_ID': CLIENT_ID,
        'MCP_OAUTH_SCOPE': SCOPE, 'MCP_RESOURCE_URL': RESOURCE,
-       'MCP_OAUTH_FLAG_SCOPE': FLAG_SCOPE}
+       'MCP_OAUTH_FLAG_SCOPE': FLAG_SCOPE, 'MCP_OAUTH_WRITE_SCOPE': WRITE_SCOPE}
 
 # --- a throwaway RSA key -----------------------------------------------------
 
@@ -299,10 +300,31 @@ class VerifyTests(_OAuthCase):
         os.environ.update({k: v for k, v in ENV.items() if k != 'MCP_RESOURCE_URL'})
         self.assertIsNone(agent_oauth.oauth_config())
         os.environ['MCP_RESOURCE_URL'] = RESOURCE
-        self.assertEqual(agent_oauth.oauth_config(), dict(CONFIG, flag_scope=FLAG_SCOPE))
-        # The flag scope is optional: without it OAuth still works, read-only.
+        self.assertEqual(agent_oauth.oauth_config(),
+                         dict(CONFIG, flag_scope=FLAG_SCOPE, write_scope=WRITE_SCOPE))
+        # The flag and write scopes are optional: without them OAuth still
+        # works, at the narrower level.
+        os.environ.pop('MCP_OAUTH_WRITE_SCOPE')
+        self.assertEqual(agent_oauth.oauth_config(),
+                         dict(CONFIG, flag_scope=FLAG_SCOPE, write_scope=''))
         os.environ.pop('MCP_OAUTH_FLAG_SCOPE')
-        self.assertEqual(agent_oauth.oauth_config(), dict(CONFIG, flag_scope=''))
+        self.assertEqual(agent_oauth.oauth_config(),
+                         dict(CONFIG, flag_scope='', write_scope=''))
+
+    def test_scope_access(self):
+        config = dict(CONFIG, flag_scope=FLAG_SCOPE, write_scope=WRITE_SCOPE)
+        for scope, expected in ((SCOPE, 'read_only'),
+                                (f'{SCOPE} {FLAG_SCOPE}', 'read_flag'),
+                                (f'{SCOPE} {FLAG_SCOPE} {WRITE_SCOPE}', 'read_write'),
+                                # Writing builds on flagging: the write scope
+                                # alone adds nothing.
+                                (f'{SCOPE} {WRITE_SCOPE}', 'read_only'),
+                                (f'{SCOPE} {FLAG_SCOPE}x {WRITE_SCOPE}', 'read_only')):
+            self.assertEqual(agent_oauth.scope_access({'scope': scope}, config), expected, scope)
+        for missing in ({'flag_scope': ''}, {'write_scope': ''}):
+            narrowed = dict(config, **missing)
+            self.assertNotEqual(agent_oauth.scope_access(
+                {'scope': f'{SCOPE} {FLAG_SCOPE} {WRITE_SCOPE}'}, narrowed), 'read_write')
 
 
 class JwksTests(_OAuthCase):
@@ -412,7 +434,8 @@ class AuthorizerOAuthTests(_OAuthCase):
             'user': 'alice',
             'grant_id': 'oauth-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
             'access': 'read_only',
-            'folders': 'INBOX'})
+            'folders': 'INBOX',
+            'capabilities': ''})
         for value in policy['context'].values():
             self.assertIsInstance(value, str)
 
@@ -421,6 +444,13 @@ class AuthorizerOAuthTests(_OAuthCase):
         policy = authorize_agent.handler(_authorizer_event(f'Bearer {token}'), None)
         self.assertEqual(policy['context']['access'], 'read_flag')
         self.assertEqual(policy['context']['folders'], 'INBOX')
+        self.assertEqual(policy['context']['capabilities'], 'flag')
+
+    def test_write_scope_never_widens_a_first_use(self):
+        token = _token(_claims(scope=f'{SCOPE} {FLAG_SCOPE} {WRITE_SCOPE}'))
+        policy = authorize_agent.handler(_authorizer_event(f'Bearer {token}'), None)
+        self.assertEqual((policy['context']['access'], policy['context']['capabilities']),
+                         ('read_flag', 'flag'))
 
     def test_flag_scope_alone_is_not_enough(self):
         self._refused(_authorizer_event(f'Bearer {_token(_claims(scope=FLAG_SCOPE))}'))

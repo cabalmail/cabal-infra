@@ -4,9 +4,10 @@ Phase A of docs/1.x/agent-mail-access-plan.md. The plaintext token is in
 this response and nowhere else; the table keeps only its SHA-256.
 
 Body (all optional): `label` (required in practice, e.g. "Claude on my
-laptop"), `expires_in_days` (1-365, default 90), `folders` (Phase A: only
-["INBOX"]), `access` ("read_only", the default, or "read_flag", which also
-lets the agent add the user's own custom flags).
+laptop"), `expires_in_days` (1-365, default 90), `folders` (default
+["INBOX"]), `access` ("read_only", the default; "read_flag", which also lets
+the agent add the user's own custom flags; or "read_write", which also lets
+it mark messages read or unread and move them between its folders).
 '''
 import time
 from agent_grants import ( # pylint: disable=import-error
