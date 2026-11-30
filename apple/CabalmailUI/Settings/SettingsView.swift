@@ -88,7 +88,7 @@ public struct SettingsView: View {
 
 /// The selectable settings categories, in presentation order.
 enum SettingsCategory: CaseIterable, Identifiable, Hashable {
-    case account, reading, composing, rules, flags, actions, notifications
+    case account, reading, composing, rules, flags, actions, agents, notifications
     case appearance, diagnostics, users, about
 
     var id: Self { self }
@@ -120,6 +120,7 @@ enum SettingsCategory: CaseIterable, Identifiable, Hashable {
         case .rules: "Rules"
         case .flags: "Flags"
         case .actions: "Actions"
+        case .agents: "Agents"
         case .notifications: "Notifications"
         case .appearance: "Appearance"
         case .diagnostics: "Diagnostics"
@@ -136,6 +137,7 @@ enum SettingsCategory: CaseIterable, Identifiable, Hashable {
         case .rules: "list.bullet.rectangle"
         case .flags: "flag"
         case .actions: "archivebox"
+        case .agents: "sparkles"
         case .notifications: "bell.badge"
         case .appearance: "paintbrush"
         case .diagnostics: "wrench.and.screwdriver"
@@ -160,6 +162,7 @@ private struct SettingsCategoryDetail: View {
         case .rules: RulesView()
         case .flags: FlagPaletteSettingsView()
         case .actions: ActionsSettingsView()
+        case .agents: AgentsView()
         case .notifications:
             #if os(iOS) || os(macOS)
             NotificationsSettingsView()

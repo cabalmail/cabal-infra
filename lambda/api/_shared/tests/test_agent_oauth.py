@@ -49,6 +49,8 @@ if 'boto3.dynamodb.conditions' not in sys.modules:
 
 import agent_grants  # noqa: E402  pylint: disable=wrong-import-position
 import agent_oauth  # noqa: E402  pylint: disable=wrong-import-position
+import agent_access  # noqa: E402  pylint: disable=wrong-import-position
+import agent_access_fakes  # noqa: E402  pylint: disable=wrong-import-position
 
 
 def _load(name):
@@ -374,6 +376,15 @@ class AuthorizerOAuthTests(_OAuthCase):
                                  for k, v in saved_env.items()])
         agent_grants._TABLE_CACHE['table'] = _ForbiddenTable()  # pylint: disable=protected-access
         self.addCleanup(agent_grants._TABLE_CACHE.clear)  # pylint: disable=protected-access
+        # Agent access switched on, so these tests pin the token checks.
+        self.access = agent_access_fakes.FakeAccessTable()
+        self.access.rows[('alice', 'settings')] = {
+            'user': 'alice', 'sk': 'settings', 'enabled': True}
+        agent_access._TABLE_CACHE['table'] = self.access  # pylint: disable=protected-access
+        self.addCleanup(agent_access._TABLE_CACHE.clear)  # pylint: disable=protected-access
+        saved_key = agent_access.Key
+        agent_access.Key = agent_access_fakes.Key
+        self.addCleanup(setattr, agent_access, 'Key', saved_key)
         saved_time = authorize_agent.time
         authorize_agent.time = types.SimpleNamespace(time=lambda: NOW)
         self.addCleanup(setattr, authorize_agent, 'time', saved_time)

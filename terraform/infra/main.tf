@@ -256,6 +256,8 @@ module "admin" {
   # tokens for, and that the discovery documents advertise.
   mcp_client_id = module.pool.mcp_client_id
   mcp_scopes    = module.pool.mcp_scopes
+  # Audit mode until set: see the variable's description.
+  enforce_agent_access_toggle = var.enforce_agent_access_toggle
 
   imap_pool_enabled  = var.imap_pool_enabled
   quiesced           = var.quiesced

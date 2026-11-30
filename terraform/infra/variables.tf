@@ -237,3 +237,9 @@ variable "operator_name" {
   description = "The operator's legal name, from the OPERATOR_NAME GitHub variable (infra.yml passes it as TF_VAR_operator_name). Published in /config.js and /config.json so the native apps' SMS consent text names the same brand as the webmail's and the front-door legal pages (docs/sms-10dlc.md). Empty leaves the consent text naming Cabalmail alone."
   default     = ""
 }
+
+variable "enforce_agent_access_toggle" {
+  type        = bool
+  description = "Refuse /mcp requests from users whose agent access switch is off, in the authorize_agent Lambda authorizer (docs/1.x/agent-access-settings-plan.md). A user who has never set the switch has it off. Defaults to false (audit mode: such requests are logged as would_block and admitted). Enable per-environment via TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE once its users have switched agent access on."
+  default     = false
+}

@@ -19,6 +19,7 @@
   "sms_enabled": false,
   "monitoring": false,
   "operator_name": "Example Operator LLC",
+  "mcp_client_id": "examplemcpclientid000000000",
   "cognitoConfig": {
     "region": "us-east-1",
     "poolData": {

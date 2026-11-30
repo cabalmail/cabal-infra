@@ -55,6 +55,42 @@ final class AccountDirectoryLaunchTests: AccountDirectoryTestCase {
         XCTAssertNil(replaced)
     }
 
+    /// The older build's lists replace the account's whole saved state, not
+    /// only the folders it saved again: a folder it never opened would
+    /// otherwise keep rows from before it ran.
+    func testWhatAnEarlierBuildLeftReplacesTheListsOfFoldersItDidNotSave() async throws {
+        let alice = try account("cabalmail.example", "alice")
+        let newer = try makeClient(alice)
+        try await newer.envelopeCache.merge(
+            envelopes: [TestFixtures.makeEnvelope(uid: 5)], uidValidity: 1, uidNext: 6, into: "Archive"
+        )
+        await newer.shutdown()
+        try await leaveMailInTheRoot(uid: 1)
+
+        await AccountDirectory.prepareAtLaunch(root: root, remembered: alice)
+
+        let client = try makeClient(alice)
+        let archive = await client.envelopeCache.snapshot(for: "Archive")
+        XCTAssertNil(archive)
+        let uids = await savedUIDs(in: client)
+        XCTAssertEqual(uids, [1])
+    }
+
+    /// With nothing from an earlier build to move in, the account's saved
+    /// lists are left alone.
+    func testALaunchWithNothingToMoveInKeepsTheAccountsLists() async throws {
+        let alice = try account("cabalmail.example", "alice")
+        let earlier = try makeClient(alice)
+        try await seedMail(in: earlier, uid: 5)
+        await earlier.shutdown()
+
+        await AccountDirectory.prepareAtLaunch(root: root, remembered: alice)
+
+        let client = try makeClient(alice)
+        let uids = await savedUIDs(in: client)
+        XCTAssertEqual(uids, [5])
+    }
+
     /// Nobody is remembered, so they are nobody's to keep.
     func testALaunchWithNoRememberedAccountDeletesWhatAnEarlierBuildLeft() async throws {
         try await leaveMailInTheRoot(uid: 1)
@@ -138,9 +174,16 @@ final class AccountDirectoryLaunchTests: AccountDirectoryTestCase {
 
     /// Mail saved the way a build from before the account directory saved
     /// it: by a client without an account, whose caches are in the root.
+    /// That build kept its message lists as a JSON file per folder in
+    /// `envelopes/`, where this build's client keeps `mail.sqlite`, so the
+    /// list is written the old way and the file this client made is removed.
     private func leaveMailInTheRoot(uid: UInt32) async throws {
         let earlier = try makeClient(nil)
         try await seedMail(in: earlier, uid: uid)
         await earlier.shutdown()
+        try MailStore.drop(in: root)
+        try await EnvelopeCache(jsonDirectory: root.appendingPathComponent("envelopes")).merge(
+            envelopes: [TestFixtures.makeEnvelope(uid: uid)], uidValidity: 1, uidNext: uid + 1, into: "INBOX"
+        )
     }
 }

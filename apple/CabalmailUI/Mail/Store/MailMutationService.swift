@@ -47,7 +47,9 @@ struct MailWriter {
 /// all before the request goes out; then it makes the server call through
 /// the writer's client and, when that answers, either confirms the write (a
 /// removal is recorded as confirmed and the message forgotten in the offline
-/// caches, #1869) or takes it back (the reverse change is posted and the
+/// caches, #1869; a flag change is written to the offline envelope cache,
+/// so the folder's saved list has it whether or not a list holds the row)
+/// or takes it back (the reverse change is posted and the
 /// counts put back). The writer still shows the change on its own rows or
 /// toolbar, and reverts it there from the outcome: it is the events' sender,
 /// and isn't sent them. The two whole-folder writes act only once the server
@@ -68,6 +70,8 @@ final class MailMutationService {
     private let shields: MessageShields
     private let events: MailEvents
     private let teardownGate: SessionTeardownGate
+    /// Which of two writes to one flag the saved lists stand on.
+    private let flagOrder = FlagWriteOrder()
 
     init(counts: MailCounts, shields: MessageShields, events: MailEvents, teardownGate: SessionTeardownGate) {
         self.counts = counts
@@ -154,10 +158,14 @@ final class MailMutationService {
                 }
             }
             let reverted = refs.filter { failed.contains($0) && changing.contains($0) }
-            if acceptsAnswer(from: client) {
-                shields.recordCommittedFlagWrites(refs.filter { !failed.contains($0) }, flag: flag)
-            }
-            if !reverted.isEmpty, acceptsAnswer(from: client) {
+            guard acceptsAnswer(from: client) else { return FlagOutcome(failed: failed, message: message) }
+            // What the saved lists are told: the messages the server
+            // changed, less any whose flag it has already taken a newer
+            // write to, whose own answer has been saved.
+            let confirmed = refs.filter { !failed.contains($0) }
+            let saved = flagOrder.claim(confirmed, flag: flag, begunAt: begunAt)
+            shields.recordCommittedFlagWrites(confirmed, flag: flag)
+            if !reverted.isEmpty {
                 post(.flagsChanged(reverted, flag: flag, added: !added), by: writer)
                 // A message removed since (in flight, or confirmed gone) took
                 // its count with it; giving the flag's count back too would
@@ -171,6 +179,11 @@ final class MailMutationService {
                 }
                 moves.move(flag, added: !added, for: stillThere)
             }
+            // Everything that touches the store is done: the saved lists
+            // come last, since writing them awaits and the session may end
+            // meanwhile. In turn, so two answers are saved in the order
+            // they were claimed.
+            await flagOrder.inTurn { await client.recordFlagChange(flag, added: added, on: saved) }.value
             return FlagOutcome(failed: failed, message: message)
         }
     }

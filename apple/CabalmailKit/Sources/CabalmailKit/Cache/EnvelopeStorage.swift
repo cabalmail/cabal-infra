@@ -1,9 +1,9 @@
 import Foundation
 
-/// Where `EnvelopeCache` keeps its folders: the JSON file per folder the
-/// app ships with today (`JSONEnvelopeStorage`), or `mail.sqlite`
-/// (`SQLiteEnvelopeStorage`), which is built and tested but not yet what
-/// production selects (`docs/1.x/post-wave-3/sqlite-mail-store.md`,
+/// Where `EnvelopeCache` keeps its folders: `mail.sqlite`
+/// (`SQLiteEnvelopeStorage`), which is what the apps use, or the JSON file
+/// per folder they used before it (`JSONEnvelopeStorage`), which nothing
+/// that ships selects any more (`docs/1.x/post-wave-3/sqlite-mail-store.md`,
 /// Phase 2).
 ///
 /// The seam is at the cache's operations, not at "read a folder, write a
@@ -42,6 +42,11 @@ protocol EnvelopeStorage: AnyObject {
     /// it changed, as they now are.
     func markAllSeen(folder: String) throws -> [Envelope]
 
+    /// Adds or removes `flag` on the saved envelopes `refs` name in the
+    /// folder (`EnvelopeCache.setFlag`) and answers the ones it changed, as
+    /// they now are.
+    func setFlag(_ flag: Flag, added: Bool, on refs: [MessageRef], in folder: String) throws -> [Envelope]
+
     /// Drops `uids` from the folder. Answers whether any of them was there.
     func remove(uids: [UInt32], folder: String) throws -> Bool
 
@@ -56,7 +61,10 @@ protocol EnvelopeStorage: AnyObject {
 }
 
 /// One JSON file per folder, rewritten whole by every write: the storage
-/// `EnvelopeCache` has always had, moved here unchanged.
+/// `EnvelopeCache` had before `mail.sqlite`. Kept because it is the code
+/// older builds run: the import's tests write their fixtures with it, and
+/// the suites that pinned its behaviour still run against it. Its file
+/// names are what `PendingSnapshotFiles` looks for.
 final class JSONEnvelopeStorage: EnvelopeStorage {
     private let directory: URL
     private let fileManager: FileManager
@@ -146,6 +154,29 @@ final class JSONEnvelopeStorage: EnvelopeStorage {
         return changed
     }
 
+    func setFlag(_ flag: Flag, added: Bool, on refs: [MessageRef], in folder: String) throws -> [Envelope] {
+        guard let existing = snapshot(for: folder) else { return [] }
+        var envelopes = existing.envelopes
+        var changed: [Envelope] = []
+        for ref in refs where !ref.conflicts(withUIDValidity: existing.uidValidity) {
+            guard let flipped = envelopes[ref.uid]?.settingFlag(flag, added: added) else { continue }
+            envelopes[ref.uid] = flipped
+            changed.append(flipped)
+        }
+        guard !changed.isEmpty else { return [] }
+        try store(
+            EnvelopeCache.Snapshot(
+                uidValidity: existing.uidValidity,
+                uidNext: existing.uidNext,
+                envelopes: envelopes,
+                // The same rows, with a flag changed.
+                window: existing.window
+            ),
+            for: folder
+        )
+        return changed
+    }
+
     func remove(uids: [UInt32], folder: String) throws -> Bool {
         guard let existing = snapshot(for: folder) else { return false }
         var envelopes = existing.envelopes
@@ -179,15 +210,17 @@ final class JSONEnvelopeStorage: EnvelopeStorage {
         return failure
     }
 
-    private static let fileSuffix = ".envelopes.json"
+    static let fileSuffix = ".envelopes.json"
+
+    /// One path component per folder, and a different one for every
+    /// distinct folder: the old collapse of `/` and `.` into `_` gave `a/b`
+    /// and `a_b` the same file (#1871, `FolderCacheName`).
+    static func fileName(for folder: String) -> String {
+        FolderCacheName.component(for: folder) + fileSuffix
+    }
 
     private func fileURL(for folder: String) -> URL {
-        // One path component per folder, and a different one for every
-        // distinct folder: the old collapse of `/` and `.` into `_` gave
-        // `a/b` and `a_b` the same file (#1871, `FolderCacheName`).
-        directory.appendingPathComponent(
-            FolderCacheName.component(for: folder) + Self.fileSuffix
-        )
+        directory.appendingPathComponent(Self.fileName(for: folder))
     }
 
     /// Drops snapshots written under the pre-#1871 names, once, at open.
@@ -195,12 +228,22 @@ final class JSONEnvelopeStorage: EnvelopeStorage {
     /// They cannot be renamed: the old name does not say which folder wrote
     /// it, which is the defect. A snapshot is rebuilt from the server on the
     /// next online visit, so dropping is the whole migration.
-    private static func removeLegacySnapshots(in directory: URL, using fileManager: FileManager) {
+    static func removeLegacySnapshots(in directory: URL, using fileManager: FileManager) {
         let names = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
         for name in names where name.hasSuffix(fileSuffix) {
             let base = String(name.dropLast(fileSuffix.count))
             guard !FolderCacheName.isCurrent(base: base) else { continue }
             try? fileManager.removeItem(at: directory.appendingPathComponent(name))
         }
+    }
+}
+
+extension Envelope {
+    /// A copy with `flag` added or removed, or nil when it already is as
+    /// asked: what a storage writes for a flag change, and whether it has
+    /// anything to write.
+    func settingFlag(_ flag: Flag, added: Bool) -> Envelope? {
+        guard flags.contains(flag) != added else { return nil }
+        return withFlags(added ? flags.union([flag]) : flags.subtracting([flag]))
     }
 }

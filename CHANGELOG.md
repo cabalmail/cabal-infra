@@ -5,6 +5,87 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.68.0] - 2026-11-30
+
+### Added
+- **Agent access settings, server side.** A per-user switch for MCP
+  agent access and a per-agent list, in the new `cabal-agent-access`
+  table, behind four Cognito endpoints: `get_agent_access`,
+  `set_agent_access`, `update_agent` and `revoke_agent`. The list merges
+  minted tokens with OAuth agents such as the claude.ai connector, which
+  `authorize_agent` records on first use. Removing an OAuth agent refuses
+  every token from its existing sign-ins until the owner signs in again;
+  an agent's access level can lower, never raise, what its token allows.
+  The switch is off by default and, until
+  `TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE` is `true`, only logs
+  `would_block`. PR 1 of `docs/1.x/agent-access-settings-plan.md`.
+- Apple: **Agents in Settings.** A new Agents category on iPhone, iPad,
+  Mac and Vision Pro shows the account's agent access switch and every
+  agent that can reach the mailbox through the MCP server, minted tokens
+  and claude.ai connectors alike, with when each was last used. An agent's
+  page renames it, sets it to read only or read and flag, or removes it.
+  Connecting Claude Code mints a token in the app and shows it once, with
+  the `claude mcp add` command to paste; connecting claude.ai shows the
+  connector's server URL and OAuth client ID, which `config.json` now
+  carries as `mcp_client_id`. Small form sheets without a platform branch
+  of their own lay out through the new `SheetForm` adapter. PR 2 of
+  `docs/1.x/agent-access-settings-plan.md`.
+
+### Changed
+- **The message body cache keeps an index in `mail.sqlite`.** Schema 2
+  adds a `bodies` table with each body file's size and last use
+  (`BodyIndex`), and `MessageBodyCache` asks it what to remove at its
+  capacity. It used to walk its whole directory at every body saved; it
+  now lists the directory once for each connection the store opens, to
+  bring the table in step with the files. The bodies stay files, a read
+  still moves the file's date, and a body is saved and read whether or
+  not the index can be reached. Emptying the cache never makes
+  `mail.sqlite` again after a wipe has deleted it. A build that knows
+  only schema 1 drops the newer file and fetches its lists again; the
+  bodies are kept. `MessageBodyCacheEvictionTests`, written first
+  against the directory-walking code, hold what the cache removes:
+  least recently used first, a read protects a body, and no more than
+  it takes (`docs/1.x/post-wave-3/sqlite-mail-store.md`, PR 2.3).
+- **Saved message lists move into `mail.sqlite`.** `EnvelopeCache` now
+  keeps its folders in `mail.sqlite` in the account's directory
+  (`MailStore`), which writes the rows a change touches instead of
+  rewriting a JSON file per folder. A folder an earlier build saved as
+  JSON is imported the first time it is used, and its file deleted. The
+  file opens at its first use; it is dropped and started again only when
+  it is damaged or was written by a newer schema, and kept when it is
+  merely out of reach (a device still locked, a busy or unreadable file).
+  A wipe that empties the caches in place deletes the file. The JSON
+  storage stays behind the same seam for tests. PR 2.2 of
+  `docs/1.x/post-wave-3/sqlite-mail-store.md`.
+
+### Fixed
+- Apple: **Read and flagged state kept for messages outside the open
+  list.** Marking a message read, unread or flagged from search, the
+  Flagged view, a reader opened from a notification or a link, or
+  replying to it, now updates the saved copy of its folder once the server
+  has taken the change, so the folder shows the right state offline and at
+  the next launch. Before, the saved copy changed only when a list holding
+  that message next loaded a page or refreshed.
+- Apple: **The Flagged view no longer takes its oldest feed item away again
+  once all of them are loaded.** With a page or more of flagged feed items
+  (200) and every one read from the device's store, each further read from
+  the top (a refresh, a change to the store, a mark on a row) hid the
+  oldest row behind the loading row again, until that row came on screen
+  and brought it back; with exactly 200 the list opened that way. A read
+  that filled its page was taken to mean the store held more. A read now
+  asks the store for one row more than it keeps, so it knows whether there
+  is more (#2627).
+- Apple: **The Flagged view no longer stops short of its older feed items.**
+  With more flagged feed items than one read of the device's store brings
+  (200), the list could stop at the first of them with its loading row
+  still showing. The request for the next ones was dropped when it arrived
+  while the list was reading the store again (after a sync, a change to
+  the store or a mark on a row), and nothing asked again until the loading
+  row scrolled away and back. The view's reads of the feed store now take
+  turns, in the order they were asked for: a request made during one is
+  carried out when it ends, and a read from the top can no longer land
+  over the page read after it (#2626).
+
 ## [1.67.0] - 2026-11-29
 
 ### Added

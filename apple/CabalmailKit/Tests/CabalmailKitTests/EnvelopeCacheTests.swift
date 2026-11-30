@@ -11,9 +11,9 @@ class EnvelopeCacheTests: XCTestCase {
         cache = try makeCache()
     }
 
-    /// The cache under test. The suite runs once over the JSON files, which
-    /// is what ships, and once over `mail.sqlite`
-    /// (`EnvelopeCacheSQLiteStorageTests.swift`), with the same expectations.
+    /// The cache under test. The suite runs once over `mail.sqlite`, which
+    /// is what ships, and once over the JSON files of the builds before it
+    /// (`EnvelopeCacheJSONStorageTests.swift`), with the same expectations.
     func makeCache() throws -> EnvelopeCache {
         try EnvelopeCache(directory: tempDir)
     }
