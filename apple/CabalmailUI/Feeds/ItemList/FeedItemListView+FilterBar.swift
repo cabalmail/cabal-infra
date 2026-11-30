@@ -92,6 +92,7 @@ extension FeedItemListView {
                 label: filterLabel(filter),
                 isOn: model.filter == filter,
                 count: model.filterCounts?.count(for: filter),
+                systemImage: filterGlyph(filter),
                 identifier: identifier
             ) {
                 model.selectFilter(model.filter.toggling(filter))
@@ -107,6 +108,16 @@ extension FeedItemListView {
         // which is the flag's name in Settings > Flags; the wire value
         // stays `favorite`.
         case .favorite: return feedFlagName
+        }
+    }
+
+    /// The pill's glyph while unlit (`FilterPillGlyph`), mail's for the
+    /// same filter.
+    func filterGlyph(_ filter: RssItemFilter) -> String? {
+        switch filter {
+        case .all: return nil
+        case .unread: return FilterPillGlyph.unread
+        case .favorite: return FilterPillGlyph.flagged
         }
     }
 }

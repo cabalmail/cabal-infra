@@ -21,6 +21,15 @@ extension MessageFilter {
         case .flagged: return FlagToggle.systemFlagName(in: palette)
         }
     }
+
+    /// The pill's glyph while unlit (`FilterPillGlyph`). All is no pill.
+    var pillGlyph: String? {
+        switch self {
+        case .all:     return nil
+        case .unread:  return FilterPillGlyph.unread
+        case .flagged: return FilterPillGlyph.flagged
+        }
+    }
 }
 
 // UI helpers for the filter tabs. Lives in a sibling extension so the
@@ -52,6 +61,7 @@ extension MessageListView {
                             label: filter.label(palette: model.flagPalette),
                             isOn: filter == model.filterTab,
                             count: pillCount(filter, model: model),
+                            systemImage: filter.pillGlyph,
                             identifier: identifier
                         ) {
                             Task { await model.selectFilter(model.filterTab.toggling(filter)) }

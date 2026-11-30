@@ -46,7 +46,9 @@ extension FolderListView {
     private var mailFilterPills: some View {
         SidebarFilterPillRow(
             pills: FolderListFilter.Pill.allCases.map { pill in
-                SidebarFilterPill(id: pill.rawValue, label: pill.label, isOn: folderFilter.isOn(pill)) {
+                SidebarFilterPill(
+                    id: pill.rawValue, label: pill.label, systemImage: pill.systemImage, isOn: folderFilter.isOn(pill)
+                ) {
                     selectFolderPill(pill)
                 }
             },
@@ -146,7 +148,7 @@ extension FolderListView {
         SidebarFilterPillRow(
             pills: [
                 SidebarFilterPill(id: FeedListFilter.unread.rawValue, label: FeedListFilter.pillLabel,
-                                  isOn: feedListFilter.unreadOnly) {
+                                  systemImage: FilterPillGlyph.unread, isOn: feedListFilter.unreadOnly) {
                     feedFilterRaw = feedListFilter.toggled.rawValue
                 },
             ],
