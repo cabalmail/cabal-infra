@@ -215,6 +215,6 @@ variable "quiesced" {
 
 variable "enforce_agent_access_toggle" {
   type        = bool
-  default     = false
-  description = "Refuse /mcp requests from users whose agent access switch is off (docs/1.x/agent-access-settings-plan.md). Defaults to false (audit mode: such requests are logged as would_block and admitted)."
+  default     = true
+  description = "Refuse /mcp requests from users whose agent access switch is off, or cannot be read (docs/1.x/agent-access-settings-plan.md). Defaults to true; false is audit mode, where such requests are logged as would_block and admitted."
 }

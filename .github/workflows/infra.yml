@@ -780,7 +780,7 @@ jobs:
         echo "imap_pool_enabled = ${{ vars.TF_VAR_IMAP_POOL_ENABLED || 'false' }}" >> terraform.tfvars
         echo "enforce_admin_mfa = ${{ vars.TF_VAR_ENFORCE_ADMIN_MFA || 'false' }}" >> terraform.tfvars
         echo "enforce_user_mfa = ${{ vars.TF_VAR_ENFORCE_USER_MFA || 'false' }}" >> terraform.tfvars
-        echo "enforce_agent_access_toggle = ${{ vars.TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE || 'false' }}" >> terraform.tfvars
+        echo "enforce_agent_access_toggle = ${{ vars.TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE || 'true' }}" >> terraform.tfvars
         echo "threat_protection_enforced = ${{ vars.TF_VAR_THREAT_PROTECTION_ENFORCED || 'false' }}" >> terraform.tfvars
         # HCL list of the browser extension's OAuth callback URLs
         # (see docs/browser-extension.md, "OAuth redirect URIs"); empty until set.
@@ -920,7 +920,7 @@ jobs:
         echo "imap_pool_enabled = ${{ vars.TF_VAR_IMAP_POOL_ENABLED || 'false' }}" >> terraform.tfvars
         echo "enforce_admin_mfa = ${{ vars.TF_VAR_ENFORCE_ADMIN_MFA || 'false' }}" >> terraform.tfvars
         echo "enforce_user_mfa = ${{ vars.TF_VAR_ENFORCE_USER_MFA || 'false' }}" >> terraform.tfvars
-        echo "enforce_agent_access_toggle = ${{ vars.TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE || 'false' }}" >> terraform.tfvars
+        echo "enforce_agent_access_toggle = ${{ vars.TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE || 'true' }}" >> terraform.tfvars
         echo "threat_protection_enforced = ${{ vars.TF_VAR_THREAT_PROTECTION_ENFORCED || 'false' }}" >> terraform.tfvars
         # HCL list of the browser extension's OAuth callback URLs
         # (see docs/browser-extension.md, "OAuth redirect URIs"); empty until set.
