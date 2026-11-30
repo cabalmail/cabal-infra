@@ -4,6 +4,8 @@ import SwiftUI
 struct SidebarFilterPill: Identifiable {
     let id: String
     let label: String
+    /// The glyph before the label while unlit (`FilterPillGlyph`).
+    let systemImage: String?
     let isOn: Bool
     let action: () -> Void
 }
@@ -37,6 +39,7 @@ struct SidebarFilterPillRow: View {
                 FilterPill(
                     label: pill.label,
                     isOn: pill.isOn,
+                    systemImage: pill.systemImage,
                     identifier: "\(identifierPrefix).pill.\(pill.id)",
                     action: pill.action
                 )
