@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.70.0] - 2026-11-30
+
+### Added
+- Apple: **Full access and folders on the Agents screen.** An agent can
+  now be set to Full access, which lets it mark messages read or unread
+  and move them between its folders. Each agent's page has a Folders row
+  that opens a list of your mailbox's folders to tick; an agent keeps at
+  least one. A claude.ai connector set above what its last sign-in
+  allowed says so and how to reconnect.
+- **Agents can mark mail read or unread and move it.** A new access
+  level, `read_write` ("Full access" in the apps), adds two MCP tools:
+  `mark_read`, which adds or removes `\Seen` and nothing else, and
+  `move_messages`, which moves messages between two folders the agent
+  covers. An agent's folders (INBOX by default) can now be widened for
+  minted and claude.ai agents alike through `update_agent`, and minted
+  with `agent-grant.py --folder`. claude.ai gets a third OAuth scope,
+  `cabal-mcp/mail.write`; a connector signed in before it needs to
+  reconnect to reach Full access. The authorizer now hands the MCP Lambda
+  a capability list (`flag`, `mark_read`, `move`) derived from the access
+  level, and each write tool is gated on its capability. Phase B of
+  `docs/1.x/agent-mail-access-plan.md`.
+
 ## [1.69.0] - 2026-11-30
 
 ### Added
