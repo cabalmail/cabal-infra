@@ -213,10 +213,79 @@ final class AgentsViewModelTests: XCTestCase {
     }
 
     func testAnUnknownLevelStaysInThePicker() {
-        let odd = Agent(agentID: "eeeeeeeeeeeeeeee", kind: .token, label: "Odd", access: .other("read_write"))
-        XCTAssertEqual(AgentDetailView.accessChoices(for: odd), [.readOnly, .readFlag, .other("read_write")])
+        let odd = Agent(agentID: "eeeeeeeeeeeeeeee", kind: .token, label: "Odd", access: .other("read_write_delete"))
+        XCTAssertEqual(
+            AgentDetailView.accessChoices(for: odd),
+            [.readOnly, .readFlag, .readWrite, .other("read_write_delete")]
+        )
         let plain = FakeAgentsBackend.token("aaaaaaaaaaaaaaaa", "Laptop")
         XCTAssertEqual(AgentDetailView.accessChoices(for: plain), AgentAccessLevel.settable)
+    }
+
+    func testTickingAFolderAddsItAndUntickingTakesItOff() async {
+        let backend = FakeAgentsBackend.standard()
+        let model = await loadedModel(backend)
+
+        await model.toggleFolder("Archive/2026", for: "aaaaaaaaaaaaaaaa")
+        XCTAssertEqual(model.agent(withID: "aaaaaaaaaaaaaaaa")?.folders, ["INBOX", "Archive/2026"])
+
+        await model.toggleFolder("INBOX", for: "aaaaaaaaaaaaaaaa")
+        XCTAssertEqual(model.agent(withID: "aaaaaaaaaaaaaaaa")?.folders, ["Archive/2026"])
+        XCTAssertEqual(backend.calls, [
+            "setFolders aaaaaaaaaaaaaaaa INBOX,Archive/2026",
+            "setFolders aaaaaaaaaaaaaaaa Archive/2026",
+        ])
+    }
+
+    func testTheLastFolderCantBeTakenOff() async {
+        let backend = FakeAgentsBackend.standard()
+        let model = await loadedModel(backend)
+        await model.toggleFolder("INBOX", for: "aaaaaaaaaaaaaaaa")
+        XCTAssertEqual(backend.calls, [])
+        XCTAssertEqual(model.agent(withID: "aaaaaaaaaaaaaaaa")?.folders, ["INBOX"])
+    }
+
+    func testAFolderNameTheServerWouldRefuseIsNotSent() async {
+        let backend = FakeAgentsBackend.standard()
+        let model = await loadedModel(backend)
+        await model.toggleFolder("Clients, 2026", for: "aaaaaaaaaaaaaaaa")
+        XCTAssertEqual(backend.calls, [])
+        XCTAssertTrue(AgentsViewModel.canGrant("Archive/2026"))
+        XCTAssertFalse(AgentsViewModel.canGrant("Reçus"))
+        XCTAssertFalse(AgentsViewModel.canGrant("Archive/../INBOX"))
+        XCTAssertFalse(AgentsViewModel.canGrant("Archive/"))
+    }
+
+    func testFolderChoicesPutTheInboxFirstAndKeepGoneFolders() async {
+        let backend = FakeAgentsBackend.standard()
+        backend.mailbox = ["Sent", "Archive", "INBOX", "Trash"]
+        let model = await loadedModel(backend)
+        await model.loadMailboxFolders()
+        let agent = Agent(
+            agentID: "aaaaaaaaaaaaaaaa", kind: .token, label: "Laptop", access: .readWrite,
+            folders: ["INBOX", "Old projects"]
+        )
+        XCTAssertEqual(model.folderChoices(for: agent), ["INBOX", "Archive", "Old projects", "Sent", "Trash"])
+    }
+
+    func testTheFoldersSummaryNamesTwoThenCounts() {
+        XCTAssertEqual(AgentDetailView.foldersSummary(["INBOX"]), "Inbox")
+        XCTAssertEqual(
+            AgentDetailView.foldersSummary(["INBOX", "Archive", "Sent", "Trash"]),
+            "Inbox, Archive and 2 more"
+        )
+    }
+
+    func testASignInBelowTheChosenLevelSaysToReconnect() {
+        let held = Agent(
+            agentID: "oauth-client123", kind: .oauth, label: "claude.ai", access: .readWrite, maxAccess: .readFlag
+        )
+        XCTAssertTrue(held.accessExceedsSignIn)
+        XCTAssertTrue(AgentDetailView.accessFooter(for: held).contains("connect it again"))
+        let fine = Agent(
+            agentID: "oauth-client123", kind: .oauth, label: "claude.ai", access: .readFlag, maxAccess: .readWrite
+        )
+        XCTAssertFalse(AgentDetailView.accessFooter(for: fine).contains("connect it again"))
     }
 
     func testSettingsListsAgentsForEveryone() {
@@ -232,6 +301,7 @@ private final class FakeAgentsBackend: AgentsBackend, @unchecked Sendable {
     var settings = AgentAccessSettings(enabled: false, agents: [])
     var loadError: Error?
     var actionError: Error?
+    var mailbox: [String] = ["INBOX"]
     private(set) var calls: [String] = []
 
     static func token(_ agentID: String, _ label: String, live: Bool = true, revoked: Bool = false) -> Agent {
@@ -267,6 +337,21 @@ private final class FakeAgentsBackend: AgentsBackend, @unchecked Sendable {
         let current = try XCTUnwrap(settings.agents.first { $0.agentID == agentID })
         return Agent(agentID: agentID, kind: current.kind, label: current.label, access: access)
     }
+
+    func setFolders(_ agentID: String, to folders: [String]) async throws -> Agent {
+        try act("setFolders \(agentID) \(folders.joined(separator: ","))")
+        let current = try XCTUnwrap(settings.agents.first { $0.agentID == agentID })
+        let updated = Agent(
+            agentID: agentID, kind: current.kind, label: current.label, access: current.access, folders: folders
+        )
+        settings = AgentAccessSettings(
+            enabled: settings.enabled,
+            agents: settings.agents.map { $0.agentID == agentID ? updated : $0 }
+        )
+        return updated
+    }
+
+    func mailboxFolders() async throws -> [String] { mailbox }
 
     func remove(_ agentID: String) async throws { try act("remove \(agentID)") }
 

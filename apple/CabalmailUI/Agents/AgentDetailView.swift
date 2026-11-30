@@ -2,13 +2,13 @@ import SwiftUI
 import CabalmailKit
 
 /// One live agent, as its owner manages it: what it is and when it was last
-/// used, its name, its access level, and removing it. Pushed from
-/// `AgentsView`.
+/// used, its name, its access level, its folders, and removing it. Pushed
+/// from `AgentsView`.
 ///
 /// An OAuth agent's level can only narrow what its sign-in allows
-/// (`lambda/api/update_agent/function.py`), so the footer says so; a claude.ai
-/// connector signed in before the flag scope existed stays read-only
-/// whatever the picker says.
+/// (`lambda/api/update_agent/function.py`), so the footer says so, and says
+/// how to reconnect when the agent is set above what its last sign-in
+/// allowed (`Agent.maxAccess`).
 struct AgentDetailView: View {
     let model: AgentsViewModel
     let agentID: String
@@ -52,6 +52,7 @@ struct AgentDetailView: View {
             detailsSection(agent)
             nameSection(agent, isBusy: isBusy)
             accessSection(agent, isBusy: isBusy)
+            foldersSection(agent, isBusy: isBusy)
             Section {
                 Button("Remove agent…", role: .destructive) {
                     confirmingRemove = true
@@ -83,7 +84,23 @@ struct AgentDetailView: View {
                     Text(expires, format: .dateTime.year().month().day())
                 }
             }
-            LabeledContent("Folders", value: agent.folders.joined(separator: ", "))
+        }
+    }
+
+    private func foldersSection(_ agent: Agent, isBusy: Bool) -> some View {
+        Section {
+            NavigationLink {
+                AgentFoldersView(model: model, agentID: agent.agentID)
+            } label: {
+                LabeledContent("Folders", value: Self.foldersSummary(agent.folders))
+            }
+            .disabled(isBusy)
+            .accessibilityIdentifier("agents.detail.folders")
+        } footer: {
+            FormSectionFooter {
+                Text("The agent sees only these folders. A move needs both folders here.")
+                    .sectionFooter()
+            }
         }
     }
 
@@ -154,7 +171,19 @@ struct AgentDetailView: View {
     static func accessFooter(for agent: Agent) -> String {
         let detail = AgentText.accessDetail(agent.access)
         guard agent.kind == .oauth else { return detail }
+        if agent.accessExceedsSignIn, let allowed = agent.maxAccess {
+            return detail + " It signed in before this level was offered, so for now it has "
+                + "\(AgentText.access(allowed).lowercased()) access. To use this level, remove the "
+                + "connector in claude.ai and connect it again."
+        }
         return detail + " A signed-in agent never gets more than its sign-in allowed."
+    }
+
+    /// The folders row's value: up to two names, then a count.
+    static func foldersSummary(_ folders: [String]) -> String {
+        let shown = folders.prefix(2).map(AgentFoldersView.displayName)
+        let rest = folders.count - shown.count
+        return rest > 0 ? shown.joined(separator: ", ") + " and \(rest) more" : shown.joined(separator: ", ")
     }
 
     static func removeMessage(for kind: Agent.Kind) -> String {

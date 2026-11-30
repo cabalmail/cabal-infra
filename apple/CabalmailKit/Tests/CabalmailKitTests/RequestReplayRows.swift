@@ -146,7 +146,7 @@ enum RequestReplayRows {
     private static let agentWrites: [ApiRow] = [
         ApiRow("set_agent_access", .sentAgain) { try await $0.setAgentAccess(enabled: true) },
         ApiRow("update_agent", .sentAgain) {
-            _ = try await $0.updateAgent(id: "0123456789abcdef", label: "n", access: .readOnly)
+            _ = try await $0.updateAgent(id: "0123456789abcdef", label: "n", access: .readOnly, folders: nil)
         },
         ApiRow("revoke_agent", .sentOnce) { try await $0.revokeAgent(id: "oauth-c") },
         ApiRow("new_agent_grant", .sentOnce) {

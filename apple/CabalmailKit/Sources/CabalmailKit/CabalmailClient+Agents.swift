@@ -14,11 +14,17 @@ extension CabalmailClient {
     }
 
     public func renameAgent(_ agentID: String, to label: String) async throws -> Agent {
-        try await apiClient.updateAgent(id: agentID, label: label, access: nil)
+        try await apiClient.updateAgent(id: agentID, label: label, access: nil, folders: nil)
     }
 
     public func setAgentAccessLevel(_ agentID: String, to access: AgentAccessLevel) async throws -> Agent {
-        try await apiClient.updateAgent(id: agentID, label: nil, access: access)
+        try await apiClient.updateAgent(id: agentID, label: nil, access: access, folders: nil)
+    }
+
+    /// Sets the folders an agent can see, `/`-delimited. A move needs both
+    /// folders in the list.
+    public func setAgentFolders(_ agentID: String, to folders: [String]) async throws -> Agent {
+        try await apiClient.updateAgent(id: agentID, label: nil, access: nil, folders: folders)
     }
 
     public func removeAgent(_ agentID: String) async throws {
