@@ -99,7 +99,7 @@ struct FilterPillFace: View {
             if opensMenu {
                 Image(systemName: FilterPillGlyph.menu)
                     .imageScale(.small)
-                    .font(.caption2.weight(.semibold))
+                    .appFont(.caption2, weight: .semibold)
                     .accessibilityHidden(true)
             }
         }
