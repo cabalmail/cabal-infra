@@ -51,9 +51,24 @@ data class Config(
     @Serializable(with = LenientNameSerializer::class)
     @SerialName("operator_name")
     val operatorName: String = "",
+    /**
+     * `mcp_client_id`: the OAuth app client claude.ai's custom connector
+     * signs in with, which the Agents screen's claude.ai steps show. Empty
+     * when the file has none (an older file), like [operatorName].
+     */
+    @Serializable(with = LenientNameSerializer::class)
+    @SerialName("mcp_client_id")
+    val mcpClientId: String = "",
 ) {
     /** Base URL of the Lambda API (API Gateway invoke URL). */
     val apiUrl: String get() = invokeUrl
+
+    /**
+     * The MCP server's address, for the Agents screen's connect steps. The
+     * endpoint sits directly under the API's invoke URL, as every Lambda
+     * route does (the Apple client's `CabalmailClient.mcpServerURL`).
+     */
+    val mcpServerUrl: String get() = invokeUrl.trimEnd('/') + "/mcp"
 
     /** The control-domain host serving the admin app and this config. */
     val host: String get() = controlDomain

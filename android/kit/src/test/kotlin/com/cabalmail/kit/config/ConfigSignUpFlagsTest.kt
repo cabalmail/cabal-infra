@@ -58,6 +58,20 @@ class ConfigSignUpFlagsTest {
         assertEquals("", decode(""""operator_name": null,""").operatorName)
     }
 
+    /**
+     * The Agents screen's claude.ai steps show the OAuth client ID when the
+     * file has one; an older file leaves it empty. The MCP server sits
+     * under the invoke URL.
+     */
+    @Test
+    fun `the MCP client ID and server URL are read`() {
+        val config = decode(""""mcp_client_id": "abc123",""")
+        assertEquals("abc123", config.mcpClientId)
+        assertEquals("", decode("").mcpClientId)
+        assertEquals("", decode(""""mcp_client_id": null,""").mcpClientId)
+        assertEquals("https://api.example.com/prod/mcp", config.mcpServerUrl)
+    }
+
     /** A flag of the wrong type must not cost the user the sign-in form. */
     @Test
     fun `a malformed flag does not fail the file`() {

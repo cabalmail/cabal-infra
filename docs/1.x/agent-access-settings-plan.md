@@ -13,8 +13,8 @@ or controllable from a client today.
 | 1 | Server side: `cabal-agent-access` table, four endpoints, the authorizer reads the switch in audit mode and keeps a row per OAuth agent | Done (#2635) |
 | 2 | Apple: Agents screen in Settings; `config.json` carries `mcp_client_id` for the claude.ai steps | Done (#2636) |
 | 3 | Enforce the switch: `ENFORCE_AGENT_ACCESS_TOGGLE` defaults to on | Done (#2637) |
-| 4 | Pre-token-generation gate: refuse a claude.ai sign-in or refresh while the switch is off | In review |
-| 5 | Android: Agents screen in Settings | Not started |
+| 4 | Pre-token-generation gate: refuse a claude.ai sign-in or refresh while the switch is off | Done (#2646) |
+| 5 | Android: Agents screen in Settings | In review |
 
 The web and Linux clients are out of scope.
 

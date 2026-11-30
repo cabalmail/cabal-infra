@@ -47,7 +47,7 @@ Requests from claude.ai carry a Cognito access token instead of a `cbl_agt_` tok
 
 ## Agent access settings
 
-Each user has an on/off switch for agent access and one list of their agents, minted tokens and OAuth agents (claude.ai) alike, kept in `cabal-agent-access` and served by `get_agent_access`, `set_agent_access`, `update_agent` and `revoke_agent` ([plan](./1.x/agent-access-settings-plan.md)). The Apple app shows the switch and the list under **Settings > Agents**, where a token can be minted and the claude.ai steps are shown; Android's screen is still to come.
+Each user has an on/off switch for agent access and one list of their agents, minted tokens and OAuth agents (claude.ai) alike, kept in `cabal-agent-access` and served by `get_agent_access`, `set_agent_access`, `update_agent` and `revoke_agent` ([plan](./1.x/agent-access-settings-plan.md)). The Apple and Android apps show the switch and the list under **Settings > Agents**, where a token can be minted and the claude.ai steps are shown.
 
 - **The switch** is off by default. Off pauses every agent without removing any. The authorizer refuses every request from a user whose switch is off, or whose settings it can't read. Setting the infra variable `TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE` to `false` puts an environment back in audit mode, where it only logs `would_block user=... reason=agent access off` and admits the request.
 - **claude.ai sign-ins** are refused too while the switch is off: the pool's pre-token-generation trigger turns away a sign-in or refresh through `cabal_mcp_client`, with a message that names the setting ([auth](./auth.md#the-agent-access-gate)).
@@ -121,7 +121,6 @@ Claude Code cannot use this sign-in, because Cognito needs every redirect URI re
 
 ## Not yet
 
-- The agent settings screens in the native clients (Apple, then Android). The API above is client-agnostic.
 - Removing flags, system flags, `move_messages` (`read_write` grants) and folders beyond INBOX. See the plan's Phasing section.
 - Attachments other than images and text (PDFs, office files).
 - A per-token rate limit; the method throttle above stands in for now.

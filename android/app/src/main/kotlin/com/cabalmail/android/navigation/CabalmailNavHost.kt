@@ -64,6 +64,11 @@ import com.cabalmail.android.ui.addresses.AddressesViewModel
 import com.cabalmail.android.ui.admin.UserDetailScreen
 import com.cabalmail.android.ui.admin.UsersScreen
 import com.cabalmail.android.ui.admin.UsersViewModel
+import com.cabalmail.android.ui.agents.AgentDetailScreen
+import com.cabalmail.android.ui.agents.AgentsScreen
+import com.cabalmail.android.ui.agents.AgentsViewModel
+import com.cabalmail.android.ui.agents.ConnectClaudeAiScreen
+import com.cabalmail.android.ui.agents.ConnectTokenAgentScreen
 import com.cabalmail.android.ui.compose.ComposeLaunch
 import com.cabalmail.android.ui.compose.ComposeScreen
 import com.cabalmail.android.ui.compose.ComposeViewModel
@@ -150,6 +155,10 @@ private val MAIL_ROUTES =
         "message/{folder}/{uid}",
         FlaggedRoutes.FROM_MAIL,
     )
+
+/** Settings › Agents' connect screens, pushed over Settings like a user's page. */
+private const val AGENTS_CONNECT_TOKEN_ROUTE = "agents-connect-token"
+private const val AGENTS_CONNECT_CLAUDE_AI_ROUTE = "agents-connect-claude-ai"
 
 /** Routes that belong to the Feeds tab. */
 private val FEED_ROUTES = FeedRoutes.ALL + FlaggedRoutes.FROM_FEEDS + SearchRoutes.FROM_FEEDS
@@ -786,6 +795,23 @@ private fun MailNavGraph(
                         onBack = onBack,
                     )
                 },
+                agentsPane = { onBack ->
+                    // Scoped to the settings back-stack entry, like the users
+                    // pane, so the agent and connect routes below share it.
+                    val agentsViewModel: AgentsViewModel =
+                        viewModel(factory = AgentsViewModel.factory(container))
+                    val agentsState by agentsViewModel.state.collectAsState()
+                    AgentsScreen(
+                        state = agentsState,
+                        onSetEnabled = agentsViewModel::setEnabled,
+                        onOpenAgent = { navController.navigate("agent/${Uri.encode(it)}") },
+                        onConnectToken = { navController.navigate(AGENTS_CONNECT_TOKEN_ROUTE) },
+                        onConnectClaudeAi = { navController.navigate(AGENTS_CONNECT_CLAUDE_AI_ROUTE) },
+                        onReload = agentsViewModel::load,
+                        onDismissError = agentsViewModel::clearActionError,
+                        onBack = onBack,
+                    )
+                },
                 onOpenRecoveryEmail = { navController.navigate("recovery-email") },
                 onSignOut = onSignOut,
             )
@@ -809,6 +835,52 @@ private fun MailNavGraph(
                 onDelete = viewModel::delete,
                 onSetAccess = viewModel::setAccess,
                 onDismissError = viewModel::clearActionError,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable("agent/{agentId}") { entry ->
+            val parentEntry = remember(entry) { navController.getBackStackEntry("settings") }
+            val viewModel: AgentsViewModel =
+                viewModel(parentEntry, factory = AgentsViewModel.factory(container))
+            val state by viewModel.state.collectAsState()
+            AgentDetailScreen(
+                state = state,
+                agentId = Uri.decode(entry.arguments?.getString("agentId").orEmpty()),
+                onRename = viewModel::rename,
+                onSetAccess = viewModel::setAccess,
+                onRemove = viewModel::remove,
+                onDismissError = viewModel::clearActionError,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(AGENTS_CONNECT_TOKEN_ROUTE) { entry ->
+            val parentEntry = remember(entry) { navController.getBackStackEntry("settings") }
+            val viewModel: AgentsViewModel =
+                viewModel(parentEntry, factory = AgentsViewModel.factory(container))
+            val state by viewModel.state.collectAsState()
+            ConnectTokenAgentScreen(
+                state = state.connect,
+                fallbackServerUrl = viewModel.mcpServerUrl,
+                onCreate = viewModel::mintToken,
+                onFinish = {
+                    // Forget the token before leaving, so it is never shown twice.
+                    viewModel.finishConnect()
+                    navController.popBackStack()
+                },
+            )
+        }
+
+        composable(AGENTS_CONNECT_CLAUDE_AI_ROUTE) { entry ->
+            val parentEntry = remember(entry) { navController.getBackStackEntry("settings") }
+            val viewModel: AgentsViewModel =
+                viewModel(parentEntry, factory = AgentsViewModel.factory(container))
+            val state by viewModel.state.collectAsState()
+            ConnectClaudeAiScreen(
+                mcpServerUrl = viewModel.mcpServerUrl,
+                oauthClientId = viewModel.oauthClientId,
+                enabled = state.enabled,
                 onBack = { navController.popBackStack() },
             )
         }
