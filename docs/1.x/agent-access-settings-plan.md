@@ -1,6 +1,6 @@
 # Agent Access Settings — Planning Document
 
-Status: **in progress**. Follows the
+Status: **done**: all five PRs have merged. Follows the
 [agent mail access plan](./agent-mail-access-plan.md), whose Phase A put an
 MCP server at `POST /mcp` with two ways in: bearer tokens minted with
 `scripts/agent-grant.py`, and claude.ai's OAuth sign-in. Neither is visible
@@ -14,7 +14,7 @@ or controllable from a client today.
 | 2 | Apple: Agents screen in Settings; `config.json` carries `mcp_client_id` for the claude.ai steps | Done (#2636) |
 | 3 | Enforce the switch: `ENFORCE_AGENT_ACCESS_TOGGLE` defaults to on | Done (#2637) |
 | 4 | Pre-token-generation gate: refuse a claude.ai sign-in or refresh while the switch is off | Done (#2646) |
-| 5 | Android: Agents screen in Settings | In review |
+| 5 | Android: Agents screen in Settings | Done (#2648) |
 
 The web and Linux clients are out of scope.
 
