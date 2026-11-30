@@ -253,7 +253,7 @@ internal fun accessChoices(agent: Agent): List<AgentAccessLevel> =
 private fun foldersSummary(folders: List<String>): String {
     val shown = folders.take(2).map { folderName(it) }.joinToString(", ")
     val rest = folders.size - 2
-    return if (rest > 0) stringResource(R.string.agents_folders_summary_more, shown, rest) else shown
+    return if (rest > 0) pluralStringResource(R.plurals.agents_folders_summary_more, rest, shown, rest) else shown
 }
 
 /** INBOX reads as the apps name it; a nested folder keeps its path. */

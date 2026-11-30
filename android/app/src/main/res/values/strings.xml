@@ -691,7 +691,10 @@
     <string name="agents_not_yet">Not yet</string>
     <string name="agents_expires">Expires</string>
     <string name="agents_folders">Folders</string>
-    <string name="agents_folders_summary_more">%1$s and %2$d more</string>
+    <plurals name="agents_folders_summary_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
     <string name="agents_folders_footer">The agent sees only these folders. A move needs both folders here.</string>
     <string name="agents_folders_picker_footer">The agent sees only the ticked folders.</string>
     <string name="agents_folders_picker_trash">It can move messages between them, so tick Trash only if it may throw mail away.</string>
