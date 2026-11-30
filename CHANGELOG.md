@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.69.0] - 2026-11-30
+
+### Added
+- **claude.ai sign-ins need agent access on.** The pool's
+  pre-token-generation trigger now refuses a sign-in or token refresh
+  through the claude.ai connector's client while the user's agent access
+  is off, with a message that names Settings > Agents, so the connector
+  stops at sign-in instead of failing on its first tool call. Switching
+  access back on lets the connector refresh again. It shares
+  `TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE` with the `/mcp` authorizer. PR 4
+  of `docs/1.x/agent-access-settings-plan.md`.
+- Android: **Agents in Settings.** A new Agents category shows the
+  account's agent access switch and every agent that can reach the
+  mailbox through the MCP server, minted tokens and claude.ai connectors
+  alike, with when each was last used. An agent's page renames it, sets
+  it to read only or read and flag, or removes it. Connecting Claude Code
+  mints a token in the app and shows it once, with the `claude mcp add`
+  command to copy; connecting claude.ai shows the connector's server URL
+  and OAuth client ID, which the kit now reads from `config.json`'s
+  `mcp_client_id`. PR 5 of `docs/1.x/agent-access-settings-plan.md`.
+
+### Changed
+- **Agent access switch enforced.** The `/mcp` authorizer now refuses
+  every agent of a user whose agent access is off, or whose settings it
+  can't read, instead of only logging `would_block`. Since the switch is
+  off by default, each owner must turn on Settings > Agents > Allow
+  agents before this deploys, or their agents stop. Setting
+  `TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE` to `false` puts an environment back
+  in audit mode. PR 3 of `docs/1.x/agent-access-settings-plan.md`.
+- Apple: **Filter pills look like controls.** An unlit filter pill is now
+  an outlined capsule with a grey glyph (star for Favorites, a dot for
+  Unread, a flag for Flagged, a bookmark for Subscribed), so an unlit
+  Favorites pill no longer reads as a heading over the address list. A lit
+  pill fills with the accent and leads with a checkmark. The Flagged pill
+  that opens a flag menu shows a chevron, and the Flagged view's pill is
+  unlit on its default, Any flag, and lit only on a pick. One shared face,
+  so the address list, both sidebars and both list bars change together.
+
 ## [1.68.0] - 2026-11-30
 
 ### Added
