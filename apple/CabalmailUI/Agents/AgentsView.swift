@@ -6,7 +6,7 @@ import CabalmailKit
 /// mailbox through the MCP server, and the ways to connect a new one.
 ///
 /// Each live agent's row pushes `AgentDetailView` (rename, access level,
-/// remove), in the Settings detail column's `NavigationStack`. Connecting
+/// folders, remove), in the Settings detail column's `NavigationStack`. Connecting
 /// Claude Code mints a token in `ConnectTokenAgentSheet`; connecting
 /// claude.ai is a sign-in on claude.ai's side, so its row pushes the steps.
 struct AgentsView: View {
@@ -142,7 +142,7 @@ private struct AgentsListView: View {
 
     static func switchFooter(enabled: Bool) -> String {
         if enabled {
-            return "Agents you connect can read your Inbox. Turning this off pauses every agent; "
+            return "Agents you connect can read the folders you give them. Turning this off pauses every agent; "
                 + "turning it back on restores them as they were."
         }
         return "No agent can read your mail while this is off. Agents you've connected are kept, "
@@ -154,7 +154,7 @@ private struct AgentsListView: View {
             return "You have \(AgentsViewModel.maxLiveTokens) tokens, the most you can hold at once. "
                 + "Remove one to connect another."
         }
-        return "An agent sees only your Inbox. It can't send, move or delete mail."
+        return "An agent sees only your Inbox until you add folders on its page. It can't send or delete mail."
     }
 
     private var inactiveSection: some View {
@@ -218,6 +218,7 @@ enum AgentText {
         switch access {
         case .readOnly: "Read only"
         case .readFlag: "Read and flag"
+        case .readWrite: "Full access"
         case .other(let value): value.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
@@ -225,8 +226,11 @@ enum AgentText {
     /// What the level lets an agent do, for the access picker's footer.
     static func accessDetail(_ access: AgentAccessLevel) -> String {
         switch access {
-        case .readOnly: "It can list and read your Inbox's messages and their attachments."
-        case .readFlag: "It can read your Inbox, and add your own custom flags to messages."
+        case .readOnly: "It can list and read the messages in its folders, and their attachments."
+        case .readFlag: "It can read its folders, and add your own custom flags to messages."
+        case .readWrite:
+            "It can read its folders, add your own custom flags, mark messages read or unread, "
+                + "and move messages between its folders. It can't delete or send mail."
         case .other: "This level isn't one this app knows."
         }
     }

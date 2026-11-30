@@ -221,10 +221,12 @@ public protocol ApiClient: Sendable {
     /// Off pauses every agent; it removes none.
     func setAgentAccess(enabled: Bool) async throws
 
-    /// Renames an agent or changes its access level (`/update_agent`); nil
-    /// leaves that field alone. Answers the agent as it now stands. A
-    /// removed or expired token answers 409.
-    func updateAgent(id: String, label: String?, access: AgentAccessLevel?) async throws -> Agent
+    /// Renames an agent or changes its access level or folders
+    /// (`/update_agent`); nil leaves that field alone. Answers the agent as it
+    /// now stands. A removed or expired token answers 409.
+    func updateAgent(
+        id: String, label: String?, access: AgentAccessLevel?, folders: [String]?
+    ) async throws -> Agent
 
     /// Removes an agent of either kind (`/revoke_agent`).
     func revokeAgent(id: String) async throws

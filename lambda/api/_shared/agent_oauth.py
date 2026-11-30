@@ -15,8 +15,8 @@ An access token is admitted only if it is:
   signing keys (fetched from the issuer's jwks.json and cached per container);
 - issued by this pool (`iss`), as an access token (`token_use`), to the MCP
   app client (`client_id`), carrying the MCP read scope, and not expired
-  (the flag scope, if the token also carries it, lets the holder add custom
-  flags; see can_flag);
+  (the flag and write scopes, if the token also carries them, set the most
+  it may change; see scope_access);
 - if it names an audience at all, addressed to this server's /mcp URL. Cognito
   sets `aud` only under resource binding (RFC 8707), which needs managed
   login; without it the client_id and scope checks carry the binding.
@@ -68,8 +68,9 @@ def oauth_config():
     '''The values an access token must match, from the authorizer's
     environment, or None when any is unset (OAuth sign-in not configured).
 
-    `flag_scope` is the one optional value: the scope that, on top of the read
-    scope, lets a token's holder add custom flags. Unset, no token gets that.'''
+    `flag_scope` and `write_scope` are optional: the scopes that, on top of
+    the read scope, let a token's holder add custom flags, and mark mail read
+    or unread and move it. Unset, no token gets that.'''
     config = {
         'issuer': os.environ.get('MCP_OAUTH_ISSUER', ''),
         'client_id': os.environ.get('MCP_OAUTH_CLIENT_ID', ''),
@@ -79,14 +80,34 @@ def oauth_config():
     if not all(config.values()):
         return None
     config['flag_scope'] = os.environ.get('MCP_OAUTH_FLAG_SCOPE', '')
+    config['write_scope'] = os.environ.get('MCP_OAUTH_WRITE_SCOPE', '')
     return config
+
+
+def _has_scope(claims, wanted):
+    scope = claims.get('scope')
+    return bool(wanted) and isinstance(scope, str) and wanted in scope.split()
 
 
 def can_flag(claims, config):
     '''True when a verified token also carries the flag scope.'''
-    flag_scope = config.get('flag_scope')
-    scope = claims.get('scope')
-    return bool(flag_scope) and isinstance(scope, str) and flag_scope in scope.split()
+    return _has_scope(claims, config.get('flag_scope'))
+
+
+def can_write(claims, config):
+    '''True when a verified token carries both the flag and the write scope.
+    The write scope alone counts for nothing: the levels nest, and a token
+    that could move mail but not flag it matches none of them.'''
+    return can_flag(claims, config) and _has_scope(claims, config.get('write_scope'))
+
+
+def scope_access(claims, config):
+    '''The widest access level a verified token's scopes allow.'''
+    if can_write(claims, config):
+        return 'read_write'
+    if can_flag(claims, config):
+        return 'read_flag'
+    return 'read_only'
 
 
 def looks_like_jwt(value):

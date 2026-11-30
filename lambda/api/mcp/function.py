@@ -1,7 +1,9 @@
+# pylint: disable=too-many-lines
 '''Model Context Protocol endpoint: mailbox access for AI assistants.
 
-Phase A of docs/1.x/agent-mail-access-plan.md, plus the first write from
-Phase B (adding the user's own custom flags); operator and user notes in
+Phase A of docs/1.x/agent-mail-access-plan.md, plus the writes of Phase B
+(adding the user's own custom flags, marking messages read or unread, and
+moving them between granted folders); operator and user notes in
 docs/agent-access.md.
 
 Transport: MCP's streamable HTTP in stateless mode. Each POST carries one
@@ -13,8 +15,9 @@ zip stdlib-only beyond the imapclient every IMAP-backed function ships.
 
 Identity and scope come from the agent authorizer (authorize_agent), never
 from the request: requestContext.authorizer carries the grant's user, id,
-access level and folder list. Every tool checks the folder it is asked for
-against that list again, so the authorizer is not the only gate.
+access level, the capabilities it grants and its folder list. Every tool checks
+the folder it is asked for against that list again, so the authorizer is not
+the only gate.
 
 Reading never changes anything:
   * every read opens its folder with EXAMINE (read-only SELECT), under which
@@ -24,13 +27,21 @@ Reading never changes anything:
 So an agent reading a message never changes its unread state, whatever the
 user's mark-as-read preference is.
 
-One tool writes, and only for a grant whose access level allows it
-(read_flag, from a minted grant or the OAuth mail.flag scope): add_flag adds
-one of the user's own custom flags (a palette slot, cabal-flag-01..20, the
-same vocabulary set_flag enforces) to messages. It cannot remove a flag, set
-a system flag (\\Seen, \\Deleted, ...), move, delete or send. It is the
-only code here that opens a folder read-write, and a read-only grant is not
-even offered it.
+Three tools write, each offered only to a grant whose capabilities include
+its kind of change (the authorizer derives them from the access level), and
+each checking that again before it touches IMAP:
+  * add_flag (capability `flag`; read_flag and read_write) adds one of the
+    user's own custom flags (a palette slot, cabal-flag-01..20, the same
+    vocabulary set_flag enforces) to messages. It cannot remove a flag or set
+    a system flag.
+  * mark_read (capability `mark_read`; read_write) adds or removes \\Seen,
+    and nothing else.
+  * move_messages (capability `move`; read_write) moves messages from one of
+    the grant's folders to another of them, so it can never take mail out of
+    the agent's view or put it where the agent cannot see it.
+None deletes, expunges or sends. These are the only code here that opens a
+folder read-write, and a grant without the capability is not even offered the
+tool.
 
 Everything a message carries (subject, names, addresses, body, attachments)
 was written by its sender. Tool results say so in an `untrusted_content`
@@ -71,7 +82,7 @@ from helper import ( # pylint: disable=import-error
 )
 
 SERVER_NAME = 'cabalmail'
-SERVER_VERSION = '1.1.0'
+SERVER_VERSION = '1.2.0'
 
 # Newest first. A client asking for one of these gets it back; anything else
 # gets the newest, and the client decides whether it can continue.
@@ -86,14 +97,23 @@ MAX_BODY_CHARS = 100000
 # encoded result well inside Lambda's 6 MB response limit and the 5 MB an image
 # may be on the model side.
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
-# add_flag takes a batch, so tagging a day's mail is one call, not dozens.
+# The write tools take a batch, so tagging or filing a day's mail is one
+# call, not dozens.
 MAX_FLAG_IDS = 50
+MAX_WRITE_IDS = MAX_FLAG_IDS
 
-# Access levels the authorizer hands over (agent_grants.py). read_flag and
-# read_write may add custom flags; read_only may not.
-ACCESS_READ_FLAG = 'read_flag'
-ACCESS_READ_WRITE = 'read_write'
-FLAGGING_ACCESS = (ACCESS_READ_FLAG, ACCESS_READ_WRITE)
+# Capabilities the authorizer hands over (agent_grants.ACCESS_CAPABILITIES):
+# one per kind of write, each unlocking one tool.
+CAP_FLAG = 'flag'
+CAP_MARK_READ = 'mark_read'
+CAP_MOVE = 'move'
+# What each access level grants, for a context that carries no capability
+# list (an authorizer older than this Lambda). Must match agent_grants.
+ACCESS_CAPABILITIES = {
+    'read_only': (),
+    'read_flag': (CAP_FLAG,),
+    'read_write': (CAP_FLAG, CAP_MARK_READ, CAP_MOVE),
+}
 
 # The user's custom flags are the slot atoms of their flag palette, the same
 # vocabulary set_flag enforces (docs/1.x/rules-composition-and-custom-flags-
@@ -134,10 +154,23 @@ FLAGGING_INSTRUCTIONS = (
     + _INSTRUCTIONS_TAIL
 )
 
+ORGANIZING_INSTRUCTIONS = (
+    'Access to one Cabalmail mailbox, limited to the folders the mailbox '
+    'owner granted. You can list folders, list or filter messages newest '
+    'first, read a message, view its attachments and images, and see its '
+    'flags. You can also change three things, each only when the owner asked '
+    'you to: add one of the owner\'s own custom flags (see list_flags), mark '
+    'messages read or unread (mark_read), and move messages between the '
+    'granted folders (move_messages). You cannot remove a flag, send, reply '
+    'or permanently delete anything. Reading a message does not mark it '
+    'read; only mark_read does. ' + _INSTRUCTIONS_TAIL
+)
+
 # No body or header section is fetched for a list, so nothing here could
 # touch \\Seen even on a read-write selection.
 LIST_FETCH_KEYS = ['ENVELOPE', 'FLAGS', 'BODYSTRUCTURE', 'RFC822.SIZE']
 MESSAGE_FETCH_KEYS = ['FLAGS', 'BODY.PEEK[]']
+SEEN = b'\\Seen'
 
 _DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 
@@ -308,6 +341,83 @@ ADD_FLAG_TOOL = {
 }
 
 
+_WRITE_IDS_PROP = {'type': 'array', 'minItems': 1, 'maxItems': MAX_WRITE_IDS,
+                   'items': {'type': 'integer', 'minimum': 1},
+                   'description': 'Message ids from list_messages.'}
+
+# Offered only to a grant with the mark_read capability.
+MARK_READ_TOOL = {
+    'name': 'mark_read',
+    'title': 'Mark read or unread',
+    'description': (
+        'Marks one or more messages read, or unread when read is false. '
+        'Changes nothing else about them. The read state is the owner\'s '
+        'own signal of what they have seen, so use it only when the owner '
+        'asked you to.'
+    ),
+    'inputSchema': {
+        'type': 'object',
+        'properties': {
+            'folder': _FOLDER_PROP,
+            'ids': _WRITE_IDS_PROP,
+            'read': {'type': 'boolean', 'default': True,
+                     'description': 'true marks the messages read; false marks them unread.'},
+        },
+        'required': ['ids'],
+        'additionalProperties': False,
+    },
+    'annotations': {
+        'readOnlyHint': False,
+        'destructiveHint': False,
+        'idempotentHint': True,
+        'openWorldHint': False,
+    },
+}
+
+# Offered only to a grant with the move capability.
+MOVE_MESSAGES_TOOL = {
+    'name': 'move_messages',
+    'title': 'Move messages',
+    'description': (
+        'Moves one or more messages from one folder to another. Both folders '
+        'must be ones this grant covers (see list_folders). Moved messages '
+        'get new ids in the destination; list it to find them. Their read '
+        'state and flags stay as they were. Moving to Trash is how mail is '
+        'thrown away here, so do that only when the owner asked for it. Use '
+        'this only when the owner asked you to.'
+    ),
+    'inputSchema': {
+        'type': 'object',
+        'properties': {
+            'folder': dict(_FOLDER_PROP, description=(
+                'The folder the messages are in now, e.g. "INBOX". Must be one '
+                'the grant covers (see list_folders).')),
+            'ids': _WRITE_IDS_PROP,
+            'destination': {'type': 'string',
+                            'description': 'The folder to move them to. Must be one '
+                                           'the grant covers (see list_folders).'},
+        },
+        'required': ['ids', 'destination'],
+        'additionalProperties': False,
+    },
+    'annotations': {
+        'readOnlyHint': False,
+        'destructiveHint': False,
+        'idempotentHint': False,
+        'openWorldHint': False,
+    },
+}
+
+# Each write tool and the capability that unlocks it, in the order
+# tools/list shows them.
+WRITE_TOOLS = (
+    (ADD_FLAG_TOOL, CAP_FLAG),
+    (MARK_READ_TOOL, CAP_MARK_READ),
+    (MOVE_MESSAGES_TOOL, CAP_MOVE),
+)
+_TOOL_CAPABILITY = {tool['name']: capability for tool, capability in WRITE_TOOLS}
+
+
 class ToolError(Exception):
     '''A failure the model should see as a tool result with isError set, as
     opposed to a JSON-RPC protocol error.'''
@@ -323,15 +433,48 @@ class Grant:  # pylint: disable=too-few-public-methods
         self.folders = [f for f in (context.get('folders') or '').split(',') if f]
         if not self.user or not self.folders:
             raise ValueError('authorizer context is missing the grant')
+        listed = context.get('capabilities')
+        if isinstance(listed, str):
+            self.capabilities = frozenset(c for c in listed.split(',') if c)
+        else:
+            self.capabilities = frozenset(ACCESS_CAPABILITIES.get(self.access, ()))
+
+    def can(self, capability):
+        '''True when the grant includes `capability`.'''
+        return capability in self.capabilities
 
     @property
     def can_flag(self):
         '''True when the grant may add custom flags.'''
-        return self.access in FLAGGING_ACCESS
+        return self.can(CAP_FLAG)
+
+    @property
+    def can_mark_read(self):
+        '''True when the grant may mark messages read or unread.'''
+        return self.can(CAP_MARK_READ)
+
+    @property
+    def can_move(self):
+        '''True when the grant may move messages between its folders.'''
+        return self.can(CAP_MOVE)
+
+    def offers(self, tool_name):
+        '''True when `tool_name` is one this grant may call.'''
+        capability = _TOOL_CAPABILITY.get(tool_name)
+        return capability is None or self.can(capability)
 
     def tools(self):
         '''The tools this grant is offered.'''
-        return TOOLS + [ADD_FLAG_TOOL] if self.can_flag else list(TOOLS)
+        return list(TOOLS) + [tool for tool, capability in WRITE_TOOLS
+                              if self.can(capability)]
+
+    def instructions(self):
+        '''The server instructions for this grant's capabilities.'''
+        if self.can_mark_read or self.can_move:
+            return ORGANIZING_INSTRUCTIONS
+        if self.can_flag:
+            return FLAGGING_INSTRUCTIONS
+        return INSTRUCTIONS
 
     def folder(self, requested):
         '''Validates a requested folder against the grant, returning the IMAP
@@ -409,8 +552,7 @@ def initialize_result(params, grant=None):
         'protocolVersion': version,
         'capabilities': {'tools': {'listChanged': False}},
         'serverInfo': {'name': SERVER_NAME, 'title': 'Cabalmail', 'version': SERVER_VERSION},
-        'instructions': (FLAGGING_INSTRUCTIONS if grant is not None and grant.can_flag
-                         else INSTRUCTIONS),
+        'instructions': grant.instructions() if grant is not None else INSTRUCTIONS,
     }
 
 
@@ -419,7 +561,7 @@ def tools_call(msg_id, params, grant):
     name = params.get('name')
     arguments = params.get('arguments') or {}
     tool = _TOOL_HANDLERS.get(name)
-    if tool is None or (name == 'add_flag' and not grant.can_flag):
+    if tool is None or not grant.offers(name):
         return _rpc_error(msg_id, -32602, f'Unknown tool: {name}')
     if not isinstance(arguments, dict):
         return _rpc_error(msg_id, -32602, 'arguments must be an object')
@@ -470,12 +612,20 @@ def audit(grant, tool, arguments, outcome, duration_ms):
     }
     if tool == 'get_attachment':
         record['part'] = arguments.get('part')
-    if tool == 'add_flag':
-        # The write's target, so a flag an agent added can be traced. A label
-        # is the user's own palette text, not mail content.
+    if tool in _TOOL_CAPABILITY:
+        # A write's target, so a change an agent made can be traced and undone.
         ids = arguments.get('ids')
         record['message_ids'] = ids if isinstance(ids, list) else None
+    if tool == 'add_flag':
+        # A label is the user's own palette text, not mail content.
         record['flag'] = arguments.get('flag') if isinstance(arguments.get('flag'), str) else None
+    if tool == 'mark_read':
+        record['read'] = arguments.get('read', True)
+    if tool == 'move_messages':
+        # A folder name is the user's own, and was checked against the grant
+        # before anything moved (or the outcome says it was not).
+        destination = arguments.get('destination')
+        record['destination'] = destination if isinstance(destination, str) else None
     print(json.dumps(record))
 
 
@@ -669,6 +819,7 @@ def tool_list_flags(grant, arguments):
     result = {
         'custom_flags': [{'label': label, 'keyword': slot} for slot, label in palette],
         'can_add_flags': grant.can_flag,
+        'can_mark_read': grant.can_mark_read,
     }
     if uid is None:
         return result
@@ -693,24 +844,16 @@ def tool_list_flags(grant, arguments):
 
 
 def tool_add_flag(grant, arguments):
-    '''Adds one custom flag to messages. The only write in this server.'''
+    '''Adds one custom flag to messages.'''
     if not grant.can_flag:
         raise ToolError('This grant is read-only; it cannot add flags.')
     folder = grant.folder(arguments.get('folder'))
-    ids = arguments.get('ids')
-    if not isinstance(ids, list) or not ids:
-        raise ToolError('ids must be a non-empty list of message ids')
-    if len(ids) > MAX_FLAG_IDS:
-        raise ToolError(f'ids may name at most {MAX_FLAG_IDS} messages per call')
-    try:
-        uids = sorted({validate_uid(value) for value in ids})
-    except ValueError as err:
-        raise ToolError(str(err)) from err
+    uids = _write_ids(arguments)
     palette = _palette_or_tool_error(grant.user, consistent=True)
     slot, label = resolve_custom_flag(arguments.get('flag'), palette)
-    # The one read-write selection in this module. add_flags (UID STORE
-    # +FLAGS) of a palette slot is the only command sent on it; no body is
-    # fetched, so \\Seen cannot change.
+    # A read-write selection. add_flags (UID STORE +FLAGS) of a palette slot
+    # is the only command sent on it; no body is fetched, so \\Seen cannot
+    # change.
     writer = get_imap_client(None, grant.user, folder, False)
     try:
         updated = writer.add_flags(uids, [slot.encode('ascii')])
@@ -725,6 +868,85 @@ def tool_add_flag(grant, arguments):
     }
 
 
+def tool_mark_read(grant, arguments):
+    '''Marks messages read (adds \\Seen) or unread (removes it).'''
+    if not grant.can_mark_read:
+        raise ToolError('This grant cannot mark messages read or unread.')
+    folder = grant.folder(arguments.get('folder'))
+    uids = _write_ids(arguments)
+    read = arguments.get('read', True)
+    if not isinstance(read, bool):
+        raise ToolError('read must be true or false')
+    # A read-write selection on which the one command sent is a UID STORE of
+    # \\Seen, added or removed.
+    writer = get_imap_client(None, grant.user, folder, False)
+    try:
+        if read:
+            updated = writer.add_flags(uids, [SEEN])
+        else:
+            updated = writer.remove_flags(uids, [SEEN])
+    finally:
+        _logout(writer)
+    changed = sorted(uid for uid in (updated or {}) if uid in uids)
+    return {
+        'folder': folder.replace('.', '/'),
+        'read': read,
+        'marked_ids': changed,
+        'not_found_ids': [uid for uid in uids if uid not in changed],
+    }
+
+
+def tool_move_messages(grant, arguments):
+    '''Moves messages from one of the grant's folders to another.'''
+    if not grant.can_move:
+        raise ToolError('This grant cannot move messages.')
+    source = grant.folder(arguments.get('folder'))
+    if arguments.get('destination') is None:
+        raise ToolError('destination is required (see list_folders)')
+    destination = grant.folder(arguments.get('destination'))
+    if destination == source:
+        raise ToolError('The messages are already in that folder.')
+    uids = _write_ids(arguments)
+    # A read-write selection of the source. FLAGS (no body, so \\Seen cannot
+    # change) finds which ids exist; UID MOVE is the one command that changes
+    # anything. MOVE never expunges anything but the moved messages.
+    writer = get_imap_client(None, grant.user, source, False)
+    try:
+        present = writer.fetch(uids, ['FLAGS'])
+        found = sorted(uid for uid in (present or {}) if uid in uids)
+        if found:
+            try:
+                writer.move(found, destination)
+            except IMAPClientError as err:
+                print(f'[mcp] move refused grant_id={grant.grant_id}: {err}')
+                raise ToolError(
+                    f'The mail server would not move the messages to '
+                    f'{destination.replace(".", "/")}. The folder may no longer '
+                    'exist; check list_folders.') from err
+    finally:
+        _logout(writer)
+    return {
+        'folder': source.replace('.', '/'),
+        'destination': destination.replace('.', '/'),
+        'moved_ids': found,
+        'not_found_ids': [uid for uid in uids if uid not in found],
+        'note': 'Moved messages have new ids in the destination; list it to find them.',
+    }
+
+
+def _write_ids(arguments):
+    '''The sorted, distinct message ids a write tool was given.'''
+    ids = arguments.get('ids')
+    if not isinstance(ids, list) or not ids:
+        raise ToolError('ids must be a non-empty list of message ids')
+    if len(ids) > MAX_WRITE_IDS:
+        raise ToolError(f'ids may name at most {MAX_WRITE_IDS} messages per call')
+    try:
+        return sorted({validate_uid(value) for value in ids})
+    except ValueError as err:
+        raise ToolError(str(err)) from err
+
+
 _TOOL_HANDLERS = {
     'list_folders': tool_list_folders,
     'list_messages': tool_list_messages,
@@ -732,6 +954,8 @@ _TOOL_HANDLERS = {
     'get_attachment': tool_get_attachment,
     'list_flags': tool_list_flags,
     'add_flag': tool_add_flag,
+    'mark_read': tool_mark_read,
+    'move_messages': tool_move_messages,
 }
 
 

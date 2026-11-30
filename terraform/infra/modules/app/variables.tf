@@ -34,10 +34,11 @@ variable "mcp_client_id" {
 
 variable "mcp_scopes" {
   type = object({
-    read = string
-    flag = string
+    read  = string
+    flag  = string
+    write = string
   })
-  description = "Full scope strings (resource-server identifier/scope) for /mcp: read, which a Cognito access token must carry (e.g. cabal-mcp/mail.read), and flag, which beside it lets the token add the user's custom flags through add_flag (e.g. cabal-mcp/mail.flag)."
+  description = "Full scope strings (resource-server identifier/scope) for /mcp: read, which a Cognito access token must carry (e.g. cabal-mcp/mail.read); flag, which beside it lets the token add the user's custom flags through add_flag (e.g. cabal-mcp/mail.flag); and write, which beside both lets it mark messages read or unread and move them between allowed folders (e.g. cabal-mcp/mail.write)."
 }
 
 variable "region" {
