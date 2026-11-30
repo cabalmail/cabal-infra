@@ -400,14 +400,20 @@ class AgentsViewModelTest {
             val backend = FakeBackend()
             val model = model(backend)
             advanceUntilIdle()
+            val laptop = "0000000000000001"
 
-            model.toggleFolder("0000000000000001", "Archive/2026")
-            advanceUntilIdle()
-            assertEquals(listOf("INBOX", "Archive/2026"), model.state.value.agent("0000000000000001")?.folders)
+            fun folders() =
+                model.state.value
+                    .agent(laptop)
+                    ?.folders
 
-            model.toggleFolder("0000000000000001", "INBOX")
+            model.toggleFolder(laptop, "Archive/2026")
             advanceUntilIdle()
-            assertEquals(listOf("Archive/2026"), model.state.value.agent("0000000000000001")?.folders)
+            assertEquals(listOf("INBOX", "Archive/2026"), folders())
+
+            model.toggleFolder(laptop, "INBOX")
+            advanceUntilIdle()
+            assertEquals(listOf("Archive/2026"), folders())
             assertEquals(
                 listOf("setFolders 0000000000000001 INBOX,Archive/2026", "setFolders 0000000000000001 Archive/2026"),
                 backend.calls,
