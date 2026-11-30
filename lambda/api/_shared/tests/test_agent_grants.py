@@ -189,12 +189,28 @@ class TokenTests(unittest.TestCase):
     def test_scope_is_read_only_by_default_and_inbox_only(self):
         self.assertEqual(agent_grants.validate_access(None), 'read_only')
         self.assertEqual(agent_grants.validate_access('read_flag'), 'read_flag')
+        self.assertEqual(agent_grants.validate_access('read_write'), 'read_write')
         self.assertEqual(agent_grants.validate_folders(None), ['INBOX'])
-        for access in ('read_write', 'READ_FLAG', 'admin', ''):
+        for access in ('READ_FLAG', 'admin', '', 'read_write_delete'):
             with self.assertRaises(ValueError):
                 agent_grants.validate_access(access)
-        for folders in (['Archive'], ['INBOX', 'Sent'], [], 'INBOX'):
-            with self.assertRaises(ValueError):
+
+    def test_capabilities_per_access_level(self):
+        self.assertEqual(agent_grants.capabilities_for('read_only'), ())
+        self.assertEqual(agent_grants.capabilities_for('read_flag'), ('flag',))
+        self.assertEqual(agent_grants.capabilities_for('read_write'),
+                         ('flag', 'mark_read', 'move'))
+        self.assertEqual(agent_grants.capabilities_for('admin'), ())
+        self.assertEqual(agent_grants.capabilities_for(None), ())
+
+    def test_folders(self):
+        self.assertEqual(agent_grants.validate_folders(['Sent', 'INBOX', 'Lists/News', 'Sent']),
+                         ['INBOX', 'Lists/News', 'Sent'])
+        self.assertEqual(agent_grants.validate_folders(['Archive']), ['Archive'])
+        for folders in ([], 'INBOX', ['INBOX', 7], [''], ['a,b'], ['../INBOX'], ['a//b'],
+                        ['/INBOX'], ['x' * 256], [f'F{n}' for n in range(51)],
+                        [f'{n:02d}' + 'x' * 98 for n in range(41)]):
+            with self.assertRaises(ValueError, msg=repr(folders)[:60]):
                 agent_grants.validate_folders(folders)
 
     def test_expiry_bounds(self):
@@ -253,7 +269,7 @@ class GrantEndpointTests(_GrantCase):
         self.assertEqual(policy['context']['access'], 'read_flag')
 
     def test_mint_refuses_wider_scope(self):
-        for body in ({'access': 'read_write'}, {'folders': ['Archive']},
+        for body in ({'access': 'admin'}, {'folders': []}, {'folders': ['../INBOX']},
                      {'expires_in_days': 400}, {'label': ''}):
             status, _ = self.mint(**body)
             self.assertEqual(status, 400, body)
@@ -317,7 +333,7 @@ class AuthorizerTests(_GrantCase):
                          'arn:aws:execute-api:us-east-1:111111111111:abc123/prod/POST/mcp')
         self.assertEqual(policy['context'], {
             'user': 'alice', 'grant_id': body['grant_id'],
-            'access': 'read_only', 'folders': 'INBOX'})
+            'access': 'read_only', 'folders': 'INBOX', 'capabilities': ''})
         for value in policy['context'].values():
             self.assertIsInstance(value, str)
 

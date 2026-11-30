@@ -7,9 +7,11 @@ through the Cognito-authenticated ``/new_agent_grant`` endpoint; this script
 signs in the same way the webmail does and calls it, so no AWS credentials are
 needed. See docs/agent-access.md.
 
-Grants cover INBOX only and are read-only unless minted with
-``--access read_flag``, which also lets the agent add your own custom flags
-(nothing else). The token is shown once,
+Grants cover INBOX unless minted with ``--folder`` (repeatable), and are
+read-only unless minted with ``--access read_flag``, which also lets the agent
+add your own custom flags, or ``--access read_write``, which also lets it mark
+messages read or unread and move them between its folders (it never deletes or
+sends). The token is shown once,
 at mint time; the service keeps only its hash, so a lost token is revoked and
 re-minted, never recovered.
 
@@ -135,12 +137,17 @@ def parse_args(argv):
                         help="the environment's control domain (config.json lives on admin.<it>)")
     parser.add_argument("--totp", help="current TOTP code, if the user is MFA-enrolled")
     sub = parser.add_subparsers(dest="command", required=True)
-    mint = sub.add_parser("mint", help="mint an INBOX grant; prints its token once")
+    mint = sub.add_parser("mint", help="mint a grant; prints its token once")
     mint.add_argument("--label", required=True, help="what the token is for")
     mint.add_argument("--days", type=int, default=90, help="lifetime in days (1-365, default 90)")
-    mint.add_argument("--access", choices=("read_only", "read_flag"), default="read_only",
-                      help="read_only (default), or read_flag to also let the agent add "
-                           "your custom flags")
+    mint.add_argument("--access", choices=("read_only", "read_flag", "read_write"),
+                      default="read_only",
+                      help="read_only (default); read_flag to also let the agent add "
+                           "your custom flags; read_write to also let it mark mail read "
+                           "or unread and move it between its folders")
+    mint.add_argument("--folder", action="append", dest="folders",
+                      help="a folder the agent may see, as the apps show it (e.g. "
+                           "Lists/News); repeat for more. Default: INBOX")
     sub.add_parser("list", help="list your grants, newest first")
     revoke = sub.add_parser("revoke", help="revoke a grant by its id")
     revoke.add_argument("grant_id")
@@ -162,13 +169,15 @@ def main(argv=None):
     headers = {"Authorization": token}
 
     if args.command == "mint":
-        status, body = http_json(f"{base}/new_agent_grant", "POST",
-                                 {"label": args.label, "expires_in_days": args.days,
-                                  "access": args.access}, headers)
+        request = {"label": args.label, "expires_in_days": args.days, "access": args.access}
+        if args.folders:
+            request["folders"] = args.folders
+        status, body = http_json(f"{base}/new_agent_grant", "POST", request, headers)
         if status != 201:
             fail(f"mint failed ({status}): {body}")
         print(f"{LOG_TAG} minted grant {body['grant_id']} "
-              f"({body.get('access', args.access)}, INBOX, expires {when(body['expires_at'])})",
+              f"({body.get('access', args.access)}, {','.join(body.get('folders') or ['INBOX'])}, "
+              f"expires {when(body['expires_at'])})",
               file=sys.stderr)
         print(f"{LOG_TAG} the token below is shown once; store it now.", file=sys.stderr)
         print(body["token"])

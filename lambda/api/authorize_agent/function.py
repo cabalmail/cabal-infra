@@ -11,17 +11,21 @@ of two kinds:
   revoked or expired grant is refused.
 - A Cognito access token from the OAuth sign-in claude.ai's custom connectors
   run (agent_oauth.py). It is verified against the pool's signing keys and
-  must have been issued to the MCP app client with the MCP read scope. It is
-  INBOX only, and read-only unless it also carries the MCP flag scope, which
-  makes it read_flag (read, plus adding the user's own custom flags).
+  must have been issued to the MCP app client with the MCP read scope. Its
+  folders are its agent row's (INBOX until the owner picks others), and its
+  access level is the lower of what its scopes allow (read_only; read_flag
+  with the flag scope; read_write with the write scope too) and the level the
+  owner set on the agent.
 
 Anything else, or a token that fails its check, is refused with 401
 ("Unauthorized" is the one exception message API Gateway turns into a 401
 rather than a 500; the gateway response in mcp.tf adds the header that tells
 an OAuth client where to sign in). A live credential yields an Allow for the
 method being called, with the grant's identity and scope in the context the
-/mcp Lambda reads. API Gateway is configured not to cache the result, so
-revoking a minted grant takes effect on the next request.
+/mcp Lambda reads: the user, the grant id, the access level, the capabilities
+it grants (the write tools the MCP server may offer) and the folders. API
+Gateway is configured not to cache the result, so revoking a minted grant
+takes effect on the next request.
 
 Both kinds then pass the owner's agent access settings (agent_access.py):
 the per-user switch, which refuses every credential of a user whose access
@@ -33,9 +37,8 @@ which can lower the agent to read-only.
 '''
 import time
 from agent_grants import ( # pylint: disable=import-error
-    ACCESS_READ_FLAG,
-    ACCESS_READ_ONLY,
-    MINTABLE_FOLDERS,
+    DEFAULT_FOLDERS,
+    capabilities_for,
     grants_table,
     is_live,
     is_token_shaped,
@@ -45,8 +48,10 @@ from agent_access import ( # pylint: disable=import-error
     DEFAULT_OAUTH_ACCESS,
     DEFAULT_OAUTH_LABEL,
     access_table,
+    granted_capabilities,
     is_enabled,
     narrower_access,
+    oauth_folders,
     oauth_revoked,
     oauth_sk,
     toggle_enforced,
@@ -54,9 +59,9 @@ from agent_access import ( # pylint: disable=import-error
 )
 from agent_oauth import ( # pylint: disable=import-error
     TokenRejected,
-    can_flag,
     looks_like_jwt,
     oauth_config,
+    scope_access,
     session_id,
     verify_access_token,
 )
@@ -95,14 +100,17 @@ def grant_policy(event, token):
         'user': item['user'],
         'grant_id': item['grant_id'],
         'access': item['access'],
-        'folders': ','.join(sorted(item.get('folders') or [])),
+        'capabilities': ','.join(capabilities_for(item['access'])),
+        'folders': ','.join(sorted(item.get('folders') or DEFAULT_FOLDERS)),
     })
 
 
 def oauth_policy(event, token):
     '''Admits a Cognito access token from the MCP OAuth sign-in. Its folders
-    are fixed (INBOX) rather than per grant; its access level comes from its
-    scopes: read_flag with the flag scope, read_only without.'''
+    come from the agent's row (INBOX without one); its access level is the
+    lower of its scopes' and the row's. Before the row exists the row's
+    default level stands in for it, so a first request never gets more than
+    a recorded agent would.'''
     config = oauth_config()
     if config is None:
         print('[authorize_agent] refused oauth token reason=oauth not configured')
@@ -126,14 +134,16 @@ def oauth_policy(event, token):
               f'user={user} client={client_id}')
         raise Exception('Unauthorized')  # pylint: disable=broad-exception-raised
     now = int(time.time())
+    allowed = scope_access(claims, config)
     if rows is not None:
-        record_oauth_use(user, client_id, row, (auth_time, session), now)
-    scope_access = ACCESS_READ_FLAG if can_flag(claims, config) else ACCESS_READ_ONLY
+        record_oauth_use(user, client_id, row, (auth_time, session, allowed), now)
+    row_access = (row.get('access') if row else None) or DEFAULT_OAUTH_ACCESS
     return allow(event, user, {
         'user': user,
         'grant_id': session_id(claims),
-        'access': narrower_access(scope_access, row.get('access') if row else None),
-        'folders': ','.join(sorted(MINTABLE_FOLDERS)),
+        'access': narrower_access(allowed, row_access),
+        'capabilities': ','.join(granted_capabilities(allowed, row_access)),
+        'folders': ','.join(oauth_folders(row)),
     })
 
 
@@ -185,8 +195,9 @@ def access_settings_admit(user, rows, agent):
 
 def record_oauth_use(user, client_id, row, sign_in, now):
     '''Creates the OAuth agent's row on first use, and otherwise keeps its
-    sign-in time, sessions and last use current (the last at most once a
-    minute). `sign_in` is the token's (auth_time, origin_jti). Best-effort,
+    sign-in time, sessions, scope level and last use current (the last at
+    most once a minute). `sign_in` is the token's (auth_time, origin_jti,
+    level its scopes allow). Best-effort,
     like record_use: the row is a summary for the owner, and a failed write
     never refuses a request.'''
     try:
@@ -200,12 +211,13 @@ def record_oauth_use(user, client_id, row, sign_in, now):
 
 def create_oauth_row(user, client_id, sign_in, now):
     '''Writes the row for an OAuth agent seen for the first time.'''
-    auth_time, session = sign_in
+    auth_time, session, allowed = sign_in
     item = {
         'user': user,
         'sk': oauth_sk(client_id),
         'label': DEFAULT_OAUTH_LABEL,
         'access': DEFAULT_OAUTH_ACCESS,
+        'scope_access': allowed,
         'created_at': now,
         'connected_at': auth_time if auth_time is not None else now,
         'last_used_at': now,
@@ -218,20 +230,25 @@ def create_oauth_row(user, client_id, sign_in, now):
 
 def refresh_oauth_row(user, client_id, row, sign_in, now):
     '''Updates a known OAuth agent's row when this token brings a newer
-    sign-in, a new session, or a last use more than a minute after the
-    recorded one; otherwise writes nothing.'''
-    auth_time, session = sign_in
-    connected_at = row.get('connected_at')
+    sign-in, a new session, a scope level other than the recorded one, or a
+    last use more than a minute after the recorded one; otherwise writes
+    nothing.'''
+    auth_time, session, allowed = sign_in
     newer_sign_in = auth_time is not None and (
-        connected_at is None or auth_time > int(connected_at))
+        row.get('connected_at') is None or auth_time > int(row['connected_at']))
     new_session = session is not None and session not in (row.get('sessions') or set())
-    last_used = row.get('last_used_at')
-    stale = last_used is None or int(last_used) < now - LAST_USED_RESOLUTION_SECONDS
-    if not (newer_sign_in or new_session or stale):
+    stale = (row.get('last_used_at') is None
+             or int(row['last_used_at']) < now - LAST_USED_RESOLUTION_SECONDS)
+    scope_changed = row.get('scope_access') != allowed
+    if not (newer_sign_in or new_session or stale or scope_changed):
         return
     names = {'#lu': 'last_used_at'}
     values = {':now': now}
     update = 'SET #lu = :now'
+    if scope_changed:
+        names['#sa'] = 'scope_access'
+        values[':scope'] = allowed
+        update += ', #sa = :scope'
     if newer_sign_in:
         names['#ca'] = 'connected_at'
         values[':auth'] = auth_time

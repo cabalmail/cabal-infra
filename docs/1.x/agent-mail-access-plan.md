@@ -346,6 +346,20 @@ changes.
 > mcp Lambda still has no S3 access, and `list_flags`. `move_messages`, flag
 > removal and wider folder scope remain open.
 
+> **Progress (2026-11-30):** the rest of Phase B's scope is built, narrower
+> than `set_flags`. `read_write` is mintable and settable on the Agents
+> screen, and adds two tools: `mark_read` (adds or removes `\Seen`, nothing
+> else) and `move_messages` (`UID MOVE` between two folders the grant covers).
+> The folder allowlist is live: an agent's row holds its folders (INBOX by
+> default, at most 50), editable for minted and OAuth agents alike. OAuth gets
+> a third scope, `cabal-mcp/mail.write`; a token needs it with `mail.flag` to
+> reach `read_write`, and the agent's row still caps it. Gating is by
+> capability (`flag`, `mark_read`, `move`), which the authorizer derives from
+> the access level and passes to the Lambda, so a later per-agent capability
+> list (for example move but not mark read, or a future reply capability) is
+> an optional new attribute, not a migration. Flag removal, permanent delete
+> and sending remain open.
+
 ## Open questions
 
 1. **Multi-user addresses.** Grants are per-mailbox (per Cognito user), and

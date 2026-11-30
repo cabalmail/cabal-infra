@@ -35,14 +35,38 @@ ACCESS_READ_ONLY = 'read_only'
 # Read, plus adding the user's own custom flags (palette slots) through the
 # MCP add_flag tool; nothing else changes. The first step of Phase B.
 ACCESS_READ_FLAG = 'read_flag'
+# Read, flag, mark messages read or unread, and move them between the
+# grant's folders. The rest of Phase B.
 ACCESS_READ_WRITE = 'read_write'
-# read_write is accepted by the data model so the row shape does not change
-# when the rest of Phase B (moving mail) lands, but minting one is refused.
-MINTABLE_ACCESS = (ACCESS_READ_ONLY, ACCESS_READ_FLAG)
+MINTABLE_ACCESS = (ACCESS_READ_ONLY, ACCESS_READ_FLAG, ACCESS_READ_WRITE)
 
-# Phase A ships INBOX-only grants. The row carries a folder list so widening
-# scope later is a validation change, not a schema change.
-MINTABLE_FOLDERS = ('INBOX',)
+# What an agent may change, one name per kind of write. The MCP server gates
+# each write tool on one of these, never on the access level itself, so a
+# later per-capability setting (replying, forwarding, deleting...) can store
+# its own set beside a level without anything else changing shape.
+CAP_FLAG = 'flag'
+CAP_MARK_READ = 'mark_read'
+CAP_MOVE = 'move'
+# Each access level is a named preset of capabilities, widest last.
+ACCESS_CAPABILITIES = {
+    ACCESS_READ_ONLY: (),
+    ACCESS_READ_FLAG: (CAP_FLAG,),
+    ACCESS_READ_WRITE: (CAP_FLAG, CAP_MARK_READ, CAP_MOVE),
+}
+
+# Every grant used to be INBOX-only. A grant now names the folders it covers,
+# and INBOX is still what one covers unless the owner picks others.
+DEFAULT_FOLDERS = ('INBOX',)
+MAX_GRANT_FOLDERS = 50
+# The folders travel to the MCP Lambda comma-joined in the authorizer's
+# context, which API Gateway caps with the rest of the authorizer response;
+# this keeps them well inside it.
+MAX_GRANT_FOLDERS_CHARS = 4000
+# helper.validate_folder_name's rule, repeated because this module must not
+# import helper (see the module docstring). No comma, which is what lets the
+# list travel comma-joined.
+_FOLDER_NAME_RE = re.compile(r'^[A-Za-z0-9 _\-./]+$')
+_MAX_FOLDER_NAME_BYTES = 255
 
 DEFAULT_EXPIRY_DAYS = 90
 MAX_EXPIRY_DAYS = 365
@@ -113,7 +137,8 @@ def validate_expiry_days(value):
 
 
 def validate_access(value):
-    '''The grant's access level: read_only (the default) or read_flag.'''
+    '''The grant's access level: read_only (the default), read_flag or
+    read_write.'''
     if value is None:
         return ACCESS_READ_ONLY
     if value not in MINTABLE_ACCESS:
@@ -121,15 +146,36 @@ def validate_access(value):
     return value
 
 
+def capabilities_for(access):
+    '''The capabilities an access level grants; none for an unknown one.'''
+    return tuple(ACCESS_CAPABILITIES.get(access, ()))
+
+
+def validate_folder(value):
+    '''One folder name, `/`-separated as the clients show it.'''
+    if not isinstance(value, str) or not value:
+        raise ValueError('folder names must be non-empty strings')
+    if len(value.encode('utf-8')) > _MAX_FOLDER_NAME_BYTES:
+        raise ValueError('folder name is too long')
+    if not _FOLDER_NAME_RE.match(value) or any(
+            seg in ('', '.', '..') for seg in value.split('/')):
+        raise ValueError(f'invalid folder name: {value!r}')
+    return value
+
+
 def validate_folders(value):
-    '''The folders in scope. Only INBOX can be granted in Phase A.'''
+    '''The folders in scope: INBOX unless given. Names are checked for shape
+    only; a folder that does not exist simply never shows up for the agent.'''
     if value is None:
-        return list(MINTABLE_FOLDERS)
+        return list(DEFAULT_FOLDERS)
     if not isinstance(value, list) or not value:
         raise ValueError('folders must be a non-empty list')
-    if any(folder not in MINTABLE_FOLDERS for folder in value):
-        raise ValueError(f'folders may only contain: {", ".join(MINTABLE_FOLDERS)}')
-    return sorted(set(value))
+    folders = sorted({validate_folder(folder) for folder in value})
+    if len(folders) > MAX_GRANT_FOLDERS:
+        raise ValueError(f'folders may list at most {MAX_GRANT_FOLDERS} folders')
+    if len(','.join(folders)) > MAX_GRANT_FOLDERS_CHARS:
+        raise ValueError('folders is too long')
+    return folders
 
 
 def is_live(item, now=None):

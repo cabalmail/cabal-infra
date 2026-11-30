@@ -40,7 +40,10 @@ from boto3.dynamodb.conditions import Key  # pylint: disable=import-error
 from agent_grants import (  # pylint: disable=import-error
     ACCESS_READ_FLAG,
     ACCESS_READ_ONLY,
-    MINTABLE_FOLDERS,
+    ACCESS_READ_WRITE,
+    DEFAULT_FOLDERS,
+    MINTABLE_ACCESS,
+    capabilities_for,
 )
 
 ACCESS_TABLE = 'cabal-agent-access'
@@ -62,10 +65,15 @@ _GRANT_ID_RE = re.compile(r'^[0-9a-f]{16}$')
 # owner can rename it. Every OAuth app client in the pool today is claude.ai's.
 DEFAULT_OAUTH_LABEL = 'claude.ai'
 
-# An OAuth agent's access level when first recorded: as wide as its token's
-# scopes allow, which is what the connector had before this table existed.
+# An OAuth agent's access level when first recorded: read and flag, which is
+# what the connector had before this table existed. A token whose scopes
+# allow more (mail.write) still gets no more until the owner raises the
+# level, so connecting never grants moving or marking read on its own.
 DEFAULT_OAUTH_ACCESS = ACCESS_READ_FLAG
-SETTABLE_ACCESS = (ACCESS_READ_ONLY, ACCESS_READ_FLAG)
+SETTABLE_ACCESS = MINTABLE_ACCESS
+# Narrowest first: an OAuth token gets the lower of its scopes' level and its
+# row's.
+_ACCESS_RANK = {ACCESS_READ_ONLY: 0, ACCESS_READ_FLAG: 1, ACCESS_READ_WRITE: 2}
 
 _TABLE_CACHE = {}
 
@@ -171,17 +179,26 @@ def oauth_is_live(row):
     return not oauth_revoked(row, row.get('connected_at'))
 
 
+def oauth_folders(row):
+    '''The folders an OAuth agent covers: its row's, else INBOX.'''
+    return sorted((row or {}).get('folders') or DEFAULT_FOLDERS)
+
+
 def oauth_public_view(row):
     '''What a user may see of an OAuth agent row, in the shape the agent list
-    shares with minted grants.'''
+    shares with minted grants. `max_access` is the level its latest token's
+    scopes allow (None until the authorizer has seen one since it started
+    recording that): a level set above it applies only once the agent signs in
+    again and picks up the wider scope.'''
     client_id = row['sk'][len(OAUTH_SK_PREFIX):]
     live = oauth_is_live(row)
     return {
         'agent_id': oauth_agent_id(client_id),
         'kind': KIND_OAUTH,
         'label': row.get('label') or DEFAULT_OAUTH_LABEL,
-        'folders': list(MINTABLE_FOLDERS),
+        'folders': oauth_folders(row),
         'access': row.get('access') or DEFAULT_OAUTH_ACCESS,
+        'max_access': row.get('scope_access'),
         'created_at': _int_or_none(row.get('created_at')),
         'connected_at': _int_or_none(row.get('connected_at')),
         'expires_at': None,
@@ -198,12 +215,26 @@ def token_public_view(grant_view):
     view['agent_id'] = view.pop('grant_id')
     view['kind'] = KIND_TOKEN
     view['connected_at'] = view.get('created_at')
+    # A minted token's level is the owner's alone; nothing caps it.
+    view['max_access'] = None
     return view
 
 
 def narrower_access(scope_access, row_access):
-    '''The access an OAuth token gets: what its scopes allow, lowered to
-    read_only when the owner set the agent to read_only.'''
-    if row_access == ACCESS_READ_ONLY:
-        return ACCESS_READ_ONLY
-    return scope_access
+    '''The access an OAuth token gets: the lower of what its scopes allow and
+    the level the owner set on the agent. No row (or an unknown level) leaves
+    the scopes' level.'''
+    if row_access not in _ACCESS_RANK:
+        return scope_access
+    return min(scope_access, row_access, key=lambda level: _ACCESS_RANK.get(level, -1))
+
+
+def granted_capabilities(scope_access, row_access):
+    '''The capabilities an OAuth token gets: those both its scopes' level and
+    the owner's level grant. The same as capabilities_for(narrower_access())
+    while levels nest; kept as an intersection so it stays right once a row
+    can carry its own capability set.'''
+    allowed = set(capabilities_for(scope_access))
+    if row_access is not None:
+        allowed &= set(capabilities_for(row_access))
+    return tuple(cap for cap in capabilities_for(ACCESS_READ_WRITE) if cap in allowed)

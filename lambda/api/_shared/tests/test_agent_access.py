@@ -161,7 +161,10 @@ class _AccessCase(unittest.TestCase):
                 ('oauth_config', lambda: CONFIG),
                 ('verify_access_token', lambda token, _config, _now: self.claims[token]),
                 ('looks_like_jwt', lambda token: token in self.claims),
-                ('can_flag', lambda claims, _config: 'flag' in claims.get('scope', '')),
+                ('scope_access', lambda claims, _config: (
+                    'read_write' if 'flag' in claims.get('scope', '')
+                    and 'write' in claims.get('scope', '')
+                    else 'read_flag' if 'flag' in claims.get('scope', '') else 'read_only')),
                 ('session_id', lambda claims: f'oauth-{claims["origin_jti"]}')):
             saved = getattr(authorize_agent, name)
             setattr(authorize_agent, name, value)
@@ -235,9 +238,9 @@ class SharedModuleTests(unittest.TestCase):
         self.assertTrue(agent_access.is_enabled({'enabled': True}))
 
     def test_settable_access_excludes_anything_wider(self):
-        for good in ('read_only', 'read_flag'):
+        for good in ('read_only', 'read_flag', 'read_write'):
             self.assertEqual(agent_access.validate_settable_access(good), good)
-        for bad in ('admin', 'read_write', '', None):
+        for bad in ('admin', 'READ_WRITE', 'read_write_delete', '', None):
             with self.assertRaises(ValueError):
                 agent_access.validate_settable_access(bad)
 
@@ -246,6 +249,18 @@ class SharedModuleTests(unittest.TestCase):
         self.assertEqual(agent_access.narrower_access('read_flag', 'read_only'), 'read_only')
         self.assertEqual(agent_access.narrower_access('read_only', 'read_flag'), 'read_only')
         self.assertEqual(agent_access.narrower_access('read_only', None), 'read_only')
+        self.assertEqual(agent_access.narrower_access('read_write', 'read_flag'), 'read_flag')
+        self.assertEqual(agent_access.narrower_access('read_flag', 'read_write'), 'read_flag')
+        self.assertEqual(agent_access.narrower_access('read_write', 'read_write'), 'read_write')
+        self.assertEqual(agent_access.narrower_access('read_write', 'admin'), 'read_write')
+
+    def test_granted_capabilities_are_the_intersection(self):
+        self.assertEqual(agent_access.granted_capabilities('read_write', 'read_write'),
+                         ('flag', 'mark_read', 'move'))
+        self.assertEqual(agent_access.granted_capabilities('read_flag', 'read_write'), ('flag',))
+        self.assertEqual(agent_access.granted_capabilities('read_write', 'read_flag'), ('flag',))
+        self.assertEqual(agent_access.granted_capabilities('read_write', 'read_only'), ())
+        self.assertEqual(agent_access.granted_capabilities('read_only', 'read_write'), ())
 
     def test_oauth_revoked(self):
         self.assertFalse(agent_access.oauth_revoked(None, NOW))
@@ -321,9 +336,10 @@ class SettingsEndpointTests(_AccessCase):
         token_view, oauth_view = body['agents'][1], body['agents'][0]
         self.assertEqual(oauth_view, {
             'agent_id': OAUTH_AGENT, 'kind': 'oauth', 'label': 'claude.ai',
-            'folders': ['INBOX'], 'access': 'read_flag', 'created_at': NOW,
-            'connected_at': NOW - 60, 'expires_at': None, 'last_used_at': NOW,
-            'revoked': False, 'live': True})
+            'folders': ['INBOX'], 'access': 'read_flag', 'max_access': 'read_flag',
+            'created_at': NOW, 'connected_at': NOW - 60, 'expires_at': None,
+            'last_used_at': NOW, 'revoked': False, 'live': True})
+        self.assertIsNone(token_view['max_access'])
         self.assertEqual(token_view['agent_id'], grant['grant_id'])
         self.assertEqual(token_view['kind'], 'token')
         self.assertEqual(token_view['connected_at'], NOW - 1000)
@@ -358,6 +374,46 @@ class SettingsEndpointTests(_AccessCase):
             'agent_id': OAUTH_AGENT, 'access': 'read_flag'}), None)
         self.assertEqual(self.authorize(token)['context']['access'], 'read_only')
 
+    def test_full_access_needs_the_write_scope_and_the_row(self):
+        write_scope = 'cabal-mcp/mail.read cabal-mcp/mail.flag cabal-mcp/mail.write'
+        self.switch(True)
+        # First use with the write scope still gets only the default level:
+        # the row is created at read_flag, and the token never widens it.
+        policy = self.authorize(self.oauth_token(scope=write_scope))
+        self.assertEqual((policy['context']['access'], policy['context']['capabilities']),
+                         ('read_flag', 'flag'))
+        self.assertEqual(self.oauth_row()['scope_access'], 'read_write')
+        status, view = _body(update_agent.handler(_cognito_event('alice', {
+            'agent_id': OAUTH_AGENT, 'access': 'read_write'}), None))
+        self.assertEqual((status, view['access'], view['max_access']),
+                         (200, 'read_write', 'read_write'))
+        policy = self.authorize(self.oauth_token('again', scope=write_scope))
+        self.assertEqual((policy['context']['access'], policy['context']['capabilities']),
+                         ('read_write', 'flag,mark_read,move'))
+        # A token from before the write scope existed stays at read_flag, and
+        # the row says so, so the screen can suggest reconnecting.
+        policy = self.authorize(self.oauth_token('old', origin_jti='session-old'))
+        self.assertEqual((policy['context']['access'], policy['context']['capabilities']),
+                         ('read_flag', 'flag'))
+        self.assertEqual(self.oauth_row()['scope_access'], 'read_flag')
+
+    def test_folders_can_be_widened_for_either_kind(self):
+        self.switch(True)
+        grant = self.mint(access='read_write')
+        self.authorize(self.oauth_token())
+        for agent_id in (grant['grant_id'], OAUTH_AGENT):
+            status, view = _body(update_agent.handler(_cognito_event('alice', {
+                'agent_id': agent_id, 'folders': ['Lists/News', 'INBOX', 'Archive', 'INBOX']}),
+                None))
+            self.assertEqual((status, view['folders']), (200, ['Archive', 'INBOX', 'Lists/News']),
+                             agent_id)
+        policy = self.authorize(grant['token'])
+        self.assertEqual(policy['context']['folders'], 'Archive,INBOX,Lists/News')
+        self.assertEqual(policy['context']['capabilities'], 'flag,mark_read,move')
+        policy = self.authorize(self.oauth_token('again'))
+        self.assertEqual(policy['context']['folders'], 'Archive,INBOX,Lists/News')
+        self.assertTrue(any('folders=Archive,INBOX,Lists/News' in line for line in self.lines))
+
     def test_update_a_token_agent(self):
         grant = self.mint(access='read_flag')
         status, view = _body(update_agent.handler(_cognito_event('alice', {
@@ -372,7 +428,12 @@ class SettingsEndpointTests(_AccessCase):
         self.authorize(self.oauth_token())
         for body in ({'agent_id': OAUTH_AGENT}, {'agent_id': 'nope', 'label': 'x'},
                      {'agent_id': OAUTH_AGENT, 'access': 'admin'},
-                     {'agent_id': OAUTH_AGENT, 'label': ''}):
+                     {'agent_id': OAUTH_AGENT, 'label': ''},
+                     {'agent_id': OAUTH_AGENT, 'folders': []},
+                     {'agent_id': OAUTH_AGENT, 'folders': 'INBOX'},
+                     {'agent_id': OAUTH_AGENT, 'folders': ['../etc']},
+                     {'agent_id': OAUTH_AGENT, 'folders': ['a,b']},
+                     {'agent_id': OAUTH_AGENT, 'folders': [f'F{n}' for n in range(51)]}):
             response = update_agent.handler(_cognito_event('alice', body), None)
             self.assertEqual(response['statusCode'], 400, body)
 
@@ -489,8 +550,10 @@ class AuthorizerOAuthRowTests(_AccessCase):
         row = self.oauth_row()
         self.assertEqual(row, {
             'user': 'alice', 'sk': f'oauth#{CLIENT_ID}', 'label': 'claude.ai',
-            'access': 'read_flag', 'created_at': NOW, 'connected_at': NOW - 60,
-            'last_used_at': NOW, 'sessions': {SESSION}})
+            'access': 'read_flag', 'scope_access': 'read_flag', 'created_at': NOW,
+            'connected_at': NOW - 60, 'last_used_at': NOW, 'sessions': {SESSION}})
+        self.assertEqual(policy['context']['capabilities'], 'flag')
+        self.assertEqual(policy['context']['folders'], 'INBOX')
         self.assertEqual(self.access.puts[-1]['sk'], f'oauth#{CLIENT_ID}')
 
     def test_last_used_is_written_at_most_once_a_minute(self):
