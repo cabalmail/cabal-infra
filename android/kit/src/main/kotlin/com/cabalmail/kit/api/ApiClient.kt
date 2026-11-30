@@ -1003,17 +1003,22 @@ class ApiClient(
         call(HttpMethod.Post, "set_agent_access", body = buildJsonObject { put("enabled", enabled) })
     }
 
-    /** Renames a live agent, changes its access, or both; answers the agent as it now stands. */
+    /**
+     * Renames a live agent, changes its access or its folders (`/`-delimited),
+     * or any of these; answers the agent as it now stands.
+     */
     suspend fun updateAgent(
         agentId: String,
         label: String? = null,
         access: AgentAccessLevel? = null,
+        folders: List<String>? = null,
     ): Agent {
         val body =
             buildJsonObject {
                 put("agent_id", agentId)
                 label?.let { put("label", it) }
                 access?.let { put("access", it.wireValue) }
+                folders?.let { list -> put("folders", JsonArray(list.map { JsonPrimitive(it) })) }
             }
         return decode<AgentWire>(call(HttpMethod.Post, "update_agent", body = body)).toAgent()
             ?: throw CabalmailException.DecodingError("Missing agent in response")

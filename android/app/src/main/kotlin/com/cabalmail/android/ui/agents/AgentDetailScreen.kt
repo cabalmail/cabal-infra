@@ -1,5 +1,6 @@
 package com.cabalmail.android.ui.agents
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,12 +49,14 @@ import java.time.format.FormatStyle
 
 /**
  * One live agent, as its owner manages it: what it is and when it was last
- * used, its name, its access level, and removing it. Opened from
- * [AgentsScreen]; shares its view model. The counterpart of the Apple
+ * used, its name, its access level, its folders, and removing it. Opened
+ * from [AgentsScreen]; shares its view model. The counterpart of the Apple
  * client's `AgentDetailView`.
  *
  * An OAuth agent's level can only narrow what its sign-in allows
- * (`lambda/api/update_agent/function.py`), so the footer says so.
+ * (`lambda/api/update_agent/function.py`), so the footer says so, and says
+ * how to reconnect when the agent is set above what its last sign-in
+ * allowed ([Agent.maxAccess]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,6 +65,7 @@ fun AgentDetailScreen(
     agentId: String,
     onRename: (String, String) -> Unit,
     onSetAccess: (String, AgentAccessLevel) -> Unit,
+    onOpenFolders: (String) -> Unit,
     onRemove: (String) -> Unit,
     onDismissError: () -> Unit,
     onBack: () -> Unit,
@@ -93,6 +97,7 @@ fun AgentDetailScreen(
                     busy = agent.agentId in state.busy,
                     onRename = onRename,
                     onSetAccess = onSetAccess,
+                    onOpenFolders = { onOpenFolders(agent.agentId) },
                     onRequestRemove = { confirmingRemove = true },
                 )
             } else if (!state.loading) {
@@ -138,6 +143,7 @@ private fun AgentDetail(
     busy: Boolean,
     onRename: (String, String) -> Unit,
     onSetAccess: (String, AgentAccessLevel) -> Unit,
+    onOpenFolders: () -> Unit,
     onRequestRemove: () -> Unit,
 ) {
     var name by rememberSaveable(agent.agentId) { mutableStateOf(agent.label) }
@@ -163,7 +169,6 @@ private fun AgentDetail(
             agent.lastUsedAt?.let { formatDateTime(it) } ?: stringResource(R.string.agents_not_yet),
         )
         agent.expiresAt?.let { Fact(stringResource(R.string.agents_expires), formatDate(it, FormatStyle.MEDIUM)) }
-        Fact(stringResource(R.string.agents_folders), agent.folders.joinToString(", "))
 
         SettingsSectionHeader(stringResource(R.string.agents_name))
         OutlinedTextField(
@@ -200,13 +205,24 @@ private fun AgentDetail(
             enabled = !busy,
         )
         val detail = accessDetail(agent.access)
+        val allowed = agent.maxAccess
         SettingsSectionFooter(
-            if (agent.kind == AgentKind.OAUTH) {
-                detail + " " + stringResource(R.string.agents_access_oauth_note)
-            } else {
-                detail
+            when {
+                agent.kind != AgentKind.OAUTH -> detail
+                agent.accessExceedsSignIn && allowed != null ->
+                    detail + " " +
+                        stringResource(R.string.agents_access_reconnect_note, accessText(allowed).lowercase())
+                else -> detail + " " + stringResource(R.string.agents_access_oauth_note)
             },
         )
+
+        SettingsSectionHeader(stringResource(R.string.agents_folders))
+        ListItem(
+            headlineContent = { Text(foldersSummary(agent.folders)) },
+            supportingContent = { Text(stringResource(R.string.agents_folders)) },
+            modifier = Modifier.clickable(enabled = !busy, onClick = onOpenFolders),
+        )
+        SettingsSectionFooter(stringResource(R.string.agents_folders_footer))
 
         TextButton(
             onClick = onRequestRemove,
@@ -231,6 +247,19 @@ internal fun accessChoices(agent: Agent): List<AgentAccessLevel> =
     } else {
         AgentAccessLevel.settable + agent.access
     }
+
+/** The folders row's value: up to two names, then a count. */
+@Composable
+private fun foldersSummary(folders: List<String>): String {
+    val shown = folders.take(2).map { folderName(it) }.joinToString(", ")
+    val rest = folders.size - 2
+    return if (rest > 0) stringResource(R.string.agents_folders_summary_more, shown, rest) else shown
+}
+
+/** INBOX reads as the apps name it; a nested folder keeps its path. */
+@Composable
+internal fun folderName(folder: String): String =
+    if (folder == "INBOX") stringResource(R.string.agents_inbox) else folder
 
 @Composable
 private fun Fact(
