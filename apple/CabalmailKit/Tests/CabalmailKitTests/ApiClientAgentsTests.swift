@@ -31,16 +31,22 @@ final class ApiClientAgentsTests: XCTestCase {
            "connected_at": 1690000000, "expires_at": 1697776000, "last_used_at": null,
            "revoked": true, "live": false},
           {"agent_id": "fedcba9876543210", "kind": "token", "label": "Old laptop",
-           "access": "read_write", "folders": ["INBOX"], "created_at": 1600000000,
+           "access": "read_write", "folders": ["INBOX", "Archive"], "created_at": 1600000000,
            "connected_at": 1600000000, "expires_at": 1607776000, "last_used_at": null,
-           "revoked": false, "live": false}
+           "revoked": false, "live": false},
+          {"agent_id": "abcdefabcdefabcd", "kind": "token", "label": "Future",
+           "access": "read_write_delete", "folders": ["INBOX"], "created_at": 1500000000,
+           "revoked": true, "live": false}
         ]}
         """
         let http = RecordingHTTPTransport(responses: [reply(body)])
         let settings = try await client(http).getAgentAccess()
 
         XCTAssertTrue(settings.enabled)
-        XCTAssertEqual(settings.agents.map(\.agentID), ["oauth-abc123", "0123456789abcdef", "fedcba9876543210"])
+        XCTAssertEqual(
+            settings.agents.map(\.agentID),
+            ["oauth-abc123", "0123456789abcdef", "fedcba9876543210", "abcdefabcdefabcd"]
+        )
         let oauth = settings.agents[0]
         XCTAssertEqual(oauth.kind, .oauth)
         XCTAssertEqual(oauth.access, .readFlag)
@@ -51,7 +57,10 @@ final class ApiClientAgentsTests: XCTestCase {
         XCTAssertNil(settings.agents[1].lastUsedAt)
         XCTAssertEqual(settings.agents[1].status, .removed)
         XCTAssertEqual(settings.agents[2].status, .expired)
-        XCTAssertEqual(settings.agents[2].access, .other("read_write"), "an unknown level is kept, not refused")
+        XCTAssertEqual(settings.agents[2].access, .readWrite)
+        XCTAssertEqual(settings.agents[2].folders, ["INBOX", "Archive"])
+        XCTAssertEqual(settings.agents[3].access, .other("read_write_delete"), "an unknown level is kept, not refused")
+        XCTAssertNil(oauth.maxAccess, "absent until the server records it")
 
         let sent = await http.requests
         let request = try XCTUnwrap(sent.first)
@@ -87,8 +96,8 @@ final class ApiClientAgentsTests: XCTestCase {
         """
         let http = RecordingHTTPTransport(responses: [reply(agent), reply(agent)])
         let api = client(http)
-        let renamed = try await api.updateAgent(id: "0123456789abcdef", label: "Laptop", access: nil)
-        _ = try await api.updateAgent(id: "0123456789abcdef", label: nil, access: .readOnly)
+        let renamed = try await api.updateAgent(id: "0123456789abcdef", label: "Laptop", access: nil, folders: nil)
+        _ = try await api.updateAgent(id: "0123456789abcdef", label: nil, access: .readOnly, folders: nil)
 
         XCTAssertEqual(renamed.label, "Laptop")
         let sent = await http.requests
@@ -100,6 +109,46 @@ final class ApiClientAgentsTests: XCTestCase {
         let lower = try jsonBody(sent[1])
         XCTAssertEqual(lower["access"] as? String, "read_only")
         XCTAssertNil(lower["label"])
+        XCTAssertNil(lower["folders"])
+    }
+
+    func testUpdateAgentSendsFullAccessAndFolders() async throws {
+        let agent = """
+        {"agent_id": "oauth-abc123", "kind": "oauth", "label": "claude.ai",
+         "access": "read_write", "max_access": "read_flag",
+         "folders": ["Archive", "INBOX", "Lists/News"], "created_at": 1700000000,
+         "connected_at": 1700000000, "expires_at": null, "last_used_at": null,
+         "revoked": false, "live": true}
+        """
+        let http = RecordingHTTPTransport(responses: [reply(agent), reply(agent)])
+        let api = client(http)
+        let raised = try await api.updateAgent(id: "oauth-abc123", label: nil, access: .readWrite, folders: nil)
+        _ = try await api.updateAgent(
+            id: "oauth-abc123", label: nil, access: nil, folders: ["INBOX", "Archive", "Lists/News"]
+        )
+
+        XCTAssertEqual(raised.access, .readWrite)
+        XCTAssertEqual(raised.maxAccess, .readFlag)
+        XCTAssertTrue(raised.accessExceedsSignIn, "set above what the sign-in allows")
+        XCTAssertEqual(raised.folders, ["Archive", "INBOX", "Lists/News"])
+        let sent = await http.requests
+        XCTAssertEqual(try jsonBody(sent[0])["access"] as? String, "read_write")
+        XCTAssertNil(try jsonBody(sent[0])["folders"])
+        let widen = try jsonBody(sent[1])
+        XCTAssertEqual(widen["folders"] as? [String], ["INBOX", "Archive", "Lists/News"])
+        XCTAssertNil(widen["access"])
+    }
+
+    func testAccessLevelsRoundTripAndRank() {
+        for level in AgentAccessLevel.settable {
+            XCTAssertEqual(AgentAccessLevel(wireValue: level.wireValue), level)
+        }
+        XCTAssertEqual(AgentAccessLevel.settable, [.readOnly, .readFlag, .readWrite])
+        XCTAssertNil(AgentAccessLevel.other("read_write_delete").rank)
+        let token = Agent(agentID: "0123456789abcdef", kind: .token, label: "x", access: .readWrite)
+        XCTAssertFalse(token.accessExceedsSignIn, "a token has no sign-in to exceed")
+        let caught = Agent(agentID: "oauth-a", kind: .oauth, label: "x", access: .readFlag, maxAccess: .readWrite)
+        XCTAssertFalse(caught.accessExceedsSignIn)
     }
 
     func testUpdatingARemovedAgentSurfacesTheServersSentence() async {
@@ -107,7 +156,7 @@ final class ApiClientAgentsTests: XCTestCase {
             reply(#"{"status": "This agent was removed or has expired"}"#, status: 409),
         ])
         do {
-            _ = try await client(http).updateAgent(id: "0123456789abcdef", label: "x", access: nil)
+            _ = try await client(http).updateAgent(id: "0123456789abcdef", label: "x", access: nil, folders: nil)
             XCTFail("expected a 409")
         } catch let error as CabalmailError {
             guard case .http(status: 409, _) = error else { return XCTFail("expected .http(409), got \(error)") }

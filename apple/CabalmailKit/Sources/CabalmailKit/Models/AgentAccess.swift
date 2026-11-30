@@ -27,23 +27,26 @@ extension AgentAccessSettings: Decodable {
     }
 }
 
-/// What an agent may do in the mailbox.
+/// What an agent may do in the mailbox, within its folders.
 public enum AgentAccessLevel: Sendable, Hashable {
     /// List folders, list and read messages.
     case readOnly
     /// Read, plus add the owner's own custom flags.
     case readFlag
-    /// A level this app doesn't know yet (the server accepts `read_write` in
-    /// its data model ahead of minting one). Shown, never sent back.
+    /// Read and flag, plus mark messages read or unread and move them
+    /// between the agent's folders. Never deletes or sends.
+    case readWrite
+    /// A level this app doesn't know yet. Shown, never sent back.
     case other(String)
 
     /// The levels the owner can pick when connecting or changing an agent.
-    public static let settable: [AgentAccessLevel] = [.readOnly, .readFlag]
+    public static let settable: [AgentAccessLevel] = [.readOnly, .readFlag, .readWrite]
 
     public init(wireValue: String) {
         switch wireValue {
         case "read_only": self = .readOnly
         case "read_flag": self = .readFlag
+        case "read_write": self = .readWrite
         default: self = .other(wireValue)
         }
     }
@@ -52,7 +55,18 @@ public enum AgentAccessLevel: Sendable, Hashable {
         switch self {
         case .readOnly: "read_only"
         case .readFlag: "read_flag"
+        case .readWrite: "read_write"
         case .other(let value): value
+        }
+    }
+
+    /// Narrowest first; nil for a level this app doesn't know.
+    public var rank: Int? {
+        switch self {
+        case .readOnly: 0
+        case .readFlag: 1
+        case .readWrite: 2
+        case .other: nil
         }
     }
 }
@@ -73,6 +87,11 @@ public struct Agent: Sendable, Hashable, Identifiable {
     public let kind: Kind
     public let label: String
     public let access: AgentAccessLevel
+    /// For an OAuth agent, the widest level its latest sign-in's scopes
+    /// allow; nil for a token, or before the server has recorded it. A level
+    /// set above it takes effect only once the agent signs in again.
+    public let maxAccess: AgentAccessLevel?
+    /// The folders the agent can see, `/`-delimited. INBOX unless widened.
     public let folders: [String]
     public let createdAt: Date?
     /// The latest sign-in for an OAuth agent; the mint date for a token.
@@ -85,6 +104,13 @@ public struct Agent: Sendable, Hashable, Identifiable {
     public let live: Bool
 
     public var id: String { agentID }
+
+    /// The agent is set to more than its sign-in allows, so it works at the
+    /// narrower level until it signs in again (`max_access`).
+    public var accessExceedsSignIn: Bool {
+        guard let maxAccess, let chosen = access.rank, let allowed = maxAccess.rank else { return false }
+        return chosen > allowed
+    }
 
     /// Where the agent stands, for the list's grouping and wording.
     public enum Status: Sendable, Hashable {
@@ -105,6 +131,7 @@ public struct Agent: Sendable, Hashable, Identifiable {
         kind: Kind,
         label: String,
         access: AgentAccessLevel,
+        maxAccess: AgentAccessLevel? = nil,
         folders: [String] = ["INBOX"],
         dates: AgentDates = AgentDates(),
         revoked: Bool = false,
@@ -114,6 +141,7 @@ public struct Agent: Sendable, Hashable, Identifiable {
         self.kind = kind
         self.label = label
         self.access = access
+        self.maxAccess = maxAccess
         self.folders = folders
         self.createdAt = dates.created
         self.connectedAt = dates.connected
@@ -145,6 +173,7 @@ extension Agent: Decodable {
         case agentID = "agent_id"
         case grantID = "grant_id"
         case kind, label, access, folders, revoked, live
+        case maxAccess = "max_access"
         case createdAt = "created_at"
         case connectedAt = "connected_at"
         case expiresAt = "expires_at"
@@ -166,6 +195,8 @@ extension Agent: Decodable {
         access = AgentAccessLevel(
             wireValue: try container.decodeIfPresent(String.self, forKey: .access) ?? "read_only"
         )
+        maxAccess = try container.decodeIfPresent(String.self, forKey: .maxAccess)
+            .map(AgentAccessLevel.init(wireValue:))
         folders = try container.decodeIfPresent([String].self, forKey: .folders) ?? []
         createdAt = try Self.date(container, .createdAt)
         connectedAt = try Self.date(container, .connectedAt) ?? createdAt

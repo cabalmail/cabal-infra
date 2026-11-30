@@ -14,10 +14,13 @@ extension URLSessionApiClient {
         _ = try await send(request, expectedStatuses: 200..<300)
     }
 
-    public func updateAgent(id: String, label: String?, access: AgentAccessLevel?) async throws -> Agent {
+    public func updateAgent(
+        id: String, label: String?, access: AgentAccessLevel?, folders: [String]?
+    ) async throws -> Agent {
         var body: [String: Any] = ["agent_id": id]
         if let label { body["label"] = label }
         if let access { body["access"] = access.wireValue }
+        if let folders { body["folders"] = folders }
         let request = try await post("/update_agent", json: body)
         let data = try await send(request, expectedStatuses: 200..<300)
         return try decodeReply(Agent.self, from: data, for: request)
