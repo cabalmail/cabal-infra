@@ -11,8 +11,8 @@ or controllable from a client today.
 | PR | What | State |
 |---|---|---|
 | 1 | Server side: `cabal-agent-access` table, four endpoints, the authorizer reads the switch in audit mode and keeps a row per OAuth agent | Done (#2635) |
-| 2 | Apple: Agents screen in Settings; `config.json` carries `mcp_client_id` for the claude.ai steps | In review |
-| 3 | Enforce the switch (`TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE`) | Not started |
+| 2 | Apple: Agents screen in Settings; `config.json` carries `mcp_client_id` for the claude.ai steps | Done (#2636) |
+| 3 | Enforce the switch: `ENFORCE_AGENT_ACCESS_TOGGLE` defaults to on | In review (draft) |
 | 4 | Pre-token-generation gate: refuse a new OAuth sign-in while the switch is off | Not started |
 | 5 | Android: Agents screen in Settings | Not started |
 
@@ -76,9 +76,11 @@ agent's is `oauth-<client id>`.
 On every request, after the credential itself checks out, `authorize_agent`
 queries the user's partition once (settings plus OAuth rows) and then:
 
-- **Switch off, or the read failed:** with `ENFORCE_AGENT_ACCESS_TOGGLE` set
-  to `true`, refuses with 401. Otherwise (audit mode, the default) it logs
-  `would_block user=... agent=... reason=...` and carries on.
+- **Switch off, or the read failed:** refuses with 401. With
+  `ENFORCE_AGENT_ACCESS_TOGGLE` set to `false` (audit mode, the default until
+  PR 3) it logs `would_block user=... agent=... reason=...` and carries on
+  instead. Any other value, unset included, enforces, so a missing setting
+  fails closed.
 - **OAuth token:** refuses it when its row was removed after its sign-in (its
   `origin_jti` is in `revoked_sessions`, or its `auth_time` is at or before
   `revoked_before`). This holds in audit mode too, since removal is an
@@ -116,6 +118,8 @@ covers a session the authorizer never saw.
 3. Before **PR 3**, each user with an agent switches access on; the
    `would_block` lines in `/cabal/lambda/authorize_agent` show who has not.
    Enforcing before that cuts those agents off, since off is the default.
+   PR 3 makes enforcing the default; `TF_VAR_ENFORCE_AGENT_ACCESS_TOGGLE=false`
+   puts an environment back in audit mode if it has to be undone.
 4. **PR 4** stops claude.ai signing in at all while the switch is off, so the
    connector fails at sign-in with a clear message rather than at the first
    tool call.
@@ -126,4 +130,5 @@ covers a session the authorizer never saw.
   refresh-token grant. Removal holds either way (see above), but `connected_at`
   is only accurate if `auth_time` is kept.
 - In audit mode a failed settings read also skips the removal check. Once the
-  switch is enforced, a failed read refuses, so this closes with PR 3.
+  switch is enforced, a failed read refuses, so PR 3 closes this except in an
+  environment set back to audit mode.
