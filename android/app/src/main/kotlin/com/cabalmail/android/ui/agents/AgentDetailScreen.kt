@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -181,7 +182,13 @@ private fun AgentDetail(
         ) {
             Text(stringResource(R.string.agents_save_name))
         }
-        SettingsSectionFooter(stringResource(R.string.agents_name_footer, AgentsViewModel.MAX_LABEL_LENGTH))
+        SettingsSectionFooter(
+            pluralStringResource(
+                R.plurals.agents_name_footer,
+                AgentsViewModel.MAX_LABEL_LENGTH,
+                AgentsViewModel.MAX_LABEL_LENGTH,
+            ),
+        )
 
         SettingsSectionHeader(stringResource(R.string.agents_access))
         EnumRow(

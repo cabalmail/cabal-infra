@@ -689,7 +689,10 @@
     <string name="agents_expires">Expires</string>
     <string name="agents_folders">Folders</string>
     <string name="agents_name">Name</string>
-    <string name="agents_name_footer">Up to %1$d characters, for you to tell your agents apart.</string>
+    <plurals name="agents_name_footer">
+        <item quantity="one">Up to %1$d character, for you to tell your agents apart.</item>
+        <item quantity="other">Up to %1$d characters, for you to tell your agents apart.</item>
+    </plurals>
     <string name="agents_name_hint">e.g. Claude Code on my laptop</string>
     <string name="agents_save_name">Save name</string>
     <string name="agents_access">Access</string>

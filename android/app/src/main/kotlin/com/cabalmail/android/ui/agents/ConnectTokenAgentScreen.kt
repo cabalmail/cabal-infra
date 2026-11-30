@@ -178,7 +178,13 @@ private fun ConnectForm(
         keyboardActions = KeyboardActions(onDone = { onSubmit() }),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
     )
-    SettingsSectionFooter(stringResource(R.string.agents_name_footer, AgentsViewModel.MAX_LABEL_LENGTH))
+    SettingsSectionFooter(
+        pluralStringResource(
+            R.plurals.agents_name_footer,
+            AgentsViewModel.MAX_LABEL_LENGTH,
+            AgentsViewModel.MAX_LABEL_LENGTH,
+        ),
+    )
 
     SettingsSectionHeader(stringResource(R.string.agents_access))
     EnumRow(
