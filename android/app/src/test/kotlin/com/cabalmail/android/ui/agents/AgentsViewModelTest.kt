@@ -61,6 +61,7 @@ class AgentsViewModelTest {
             )
         var loadFailure: Exception? = null
         var actionFailure: Exception? = null
+        var mailbox = listOf("INBOX")
 
         /** When set, every action waits on it before answering. */
         var gate: CompletableDeferred<Unit>? = null
@@ -85,6 +86,18 @@ class AgentsViewModelTest {
             act("setAccess $agentId ${access.wireValue}")
             return settings.agents.first { it.agentId == agentId }.copy(access = access)
         }
+
+        override suspend fun setFolders(
+            agentId: String,
+            folders: List<String>,
+        ): Agent {
+            act("setFolders $agentId ${folders.joinToString(",")}")
+            val updated = settings.agents.first { it.agentId == agentId }.copy(folders = folders)
+            settings = settings.copy(agents = settings.agents.map { if (it.agentId == agentId) updated else it })
+            return updated
+        }
+
+        override suspend fun mailboxFolders(): List<String> = mailbox
 
         override suspend fun remove(agentId: String) = act("remove $agentId")
 
@@ -372,10 +385,81 @@ class AgentsViewModelTest {
     @Test
     fun `an unknown access level stays a choice on its agent's picker`() {
         val known = agent("a", AgentKind.TOKEN, "A", AgentAccessLevel.ReadFlag)
-        val unknown = known.copy(access = AgentAccessLevel.Other("read_write"))
+        val unknown = known.copy(access = AgentAccessLevel.Other("read_write_delete"))
 
         assertEquals(AgentAccessLevel.settable, accessChoices(known))
-        assertEquals(AgentAccessLevel.settable + AgentAccessLevel.Other("read_write"), accessChoices(unknown))
+        assertEquals(
+            AgentAccessLevel.settable + AgentAccessLevel.Other("read_write_delete"),
+            accessChoices(unknown),
+        )
+    }
+
+    @Test
+    fun `ticking a folder adds it and unticking takes it off`() =
+        runTest(dispatcher) {
+            val backend = FakeBackend()
+            val model = model(backend)
+            advanceUntilIdle()
+            val laptop = "0000000000000001"
+
+            fun folders() =
+                model.state.value
+                    .agent(laptop)
+                    ?.folders
+
+            model.toggleFolder(laptop, "Archive/2026")
+            advanceUntilIdle()
+            assertEquals(listOf("INBOX", "Archive/2026"), folders())
+
+            model.toggleFolder(laptop, "INBOX")
+            advanceUntilIdle()
+            assertEquals(listOf("Archive/2026"), folders())
+            assertEquals(
+                listOf("setFolders 0000000000000001 INBOX,Archive/2026", "setFolders 0000000000000001 Archive/2026"),
+                backend.calls,
+            )
+        }
+
+    @Test
+    fun `the last folder can't be taken off and a refused name isn't sent`() =
+        runTest(dispatcher) {
+            val backend = FakeBackend()
+            val model = model(backend)
+            advanceUntilIdle()
+
+            model.toggleFolder("0000000000000001", "INBOX")
+            model.toggleFolder("0000000000000001", "Clients, 2026")
+            advanceUntilIdle()
+
+            assertTrue(backend.calls.isEmpty())
+            assertTrue(AgentsViewModel.canGrant("Archive/2026"))
+            assertFalse(AgentsViewModel.canGrant("Reçus"))
+            assertFalse(AgentsViewModel.canGrant("Archive/../INBOX"))
+            assertFalse(AgentsViewModel.canGrant("Archive/"))
+        }
+
+    @Test
+    fun `folder choices put the inbox first and keep folders the mailbox lost`() =
+        runTest(dispatcher) {
+            val backend = FakeBackend().apply { mailbox = listOf("Sent", "archive", "INBOX", "Trash") }
+            val model = model(backend)
+            advanceUntilIdle()
+            model.loadMailboxFolders()
+            advanceUntilIdle()
+
+            val agent =
+                agent("a", AgentKind.TOKEN, "A", AgentAccessLevel.ReadWrite).copy(folders = listOf("INBOX", "Old"))
+            assertEquals(listOf("INBOX", "archive", "Old", "Sent", "Trash"), model.state.value.folderChoices(agent))
+        }
+
+    @Test
+    fun `a sign-in below the chosen level reads as exceeded`() {
+        val held =
+            agent("oauth-client1", AgentKind.OAUTH, "claude.ai", AgentAccessLevel.ReadWrite)
+                .copy(maxAccess = AgentAccessLevel.ReadFlag)
+        assertTrue(held.accessExceedsSignIn)
+        assertFalse(held.copy(access = AgentAccessLevel.ReadFlag).accessExceedsSignIn)
+        assertFalse(held.copy(maxAccess = null).accessExceedsSignIn, "a token has no sign-in to exceed")
     }
 
     @Test

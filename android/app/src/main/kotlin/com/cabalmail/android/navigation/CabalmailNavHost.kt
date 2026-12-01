@@ -65,6 +65,7 @@ import com.cabalmail.android.ui.admin.UserDetailScreen
 import com.cabalmail.android.ui.admin.UsersScreen
 import com.cabalmail.android.ui.admin.UsersViewModel
 import com.cabalmail.android.ui.agents.AgentDetailScreen
+import com.cabalmail.android.ui.agents.AgentFoldersScreen
 import com.cabalmail.android.ui.agents.AgentsScreen
 import com.cabalmail.android.ui.agents.AgentsViewModel
 import com.cabalmail.android.ui.agents.ConnectClaudeAiScreen
@@ -849,7 +850,23 @@ private fun MailNavGraph(
                 agentId = Uri.decode(entry.arguments?.getString("agentId").orEmpty()),
                 onRename = viewModel::rename,
                 onSetAccess = viewModel::setAccess,
+                onOpenFolders = { navController.navigate("agent/${Uri.encode(it)}/folders") },
                 onRemove = viewModel::remove,
+                onDismissError = viewModel::clearActionError,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable("agent/{agentId}/folders") { entry ->
+            val parentEntry = remember(entry) { navController.getBackStackEntry("settings") }
+            val viewModel: AgentsViewModel =
+                viewModel(parentEntry, factory = AgentsViewModel.factory(container))
+            val state by viewModel.state.collectAsState()
+            AgentFoldersScreen(
+                state = state,
+                agentId = Uri.decode(entry.arguments?.getString("agentId").orEmpty()),
+                onLoadFolders = viewModel::loadMailboxFolders,
+                onToggle = viewModel::toggleFolder,
                 onDismissError = viewModel::clearActionError,
                 onBack = { navController.popBackStack() },
             )

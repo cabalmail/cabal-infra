@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.71.0] - 2026-12-01
+
+### Added
+- Android: **Full access and folders for agents.** An agent can now be
+  set to Full access, which lets it mark messages read or unread and move
+  them between its folders. Each agent's page has a Folders row that opens
+  a list of your mailbox's folders to tick; an agent keeps at least one. A
+  claude.ai connector set above what its last sign-in allowed says so and
+  how to reconnect.
+
 ## [1.70.0] - 2026-11-30
 
 ### Added
