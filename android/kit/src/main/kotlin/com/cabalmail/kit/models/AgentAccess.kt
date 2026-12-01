@@ -19,36 +19,50 @@ data class AgentAccessSettings(
     val agents: List<Agent>,
 )
 
-/** What an agent may do in the mailbox. */
+/** What an agent may do in the mailbox, within its folders. */
 sealed interface AgentAccessLevel {
     val wireValue: String
+
+    /** Narrowest first; null for a level this app doesn't know. */
+    val rank: Int?
 
     /** List folders, list and read messages. */
     data object ReadOnly : AgentAccessLevel {
         override val wireValue = "read_only"
+        override val rank = 0
     }
 
     /** Read, plus add the owner's own custom flags. */
     data object ReadFlag : AgentAccessLevel {
         override val wireValue = "read_flag"
+        override val rank = 1
     }
 
     /**
-     * A level this app doesn't know yet (the server accepts `read_write` in
-     * its data model ahead of minting one). Shown, never sent back.
+     * Read and flag, plus mark messages read or unread and move them between
+     * the agent's folders. Never deletes or sends.
      */
+    data object ReadWrite : AgentAccessLevel {
+        override val wireValue = "read_write"
+        override val rank = 2
+    }
+
+    /** A level this app doesn't know yet. Shown, never sent back. */
     data class Other(
         override val wireValue: String,
-    ) : AgentAccessLevel
+    ) : AgentAccessLevel {
+        override val rank: Int? get() = null
+    }
 
     companion object {
         /** The levels the owner can pick when connecting or changing an agent. */
-        val settable: List<AgentAccessLevel> = listOf(ReadOnly, ReadFlag)
+        val settable: List<AgentAccessLevel> = listOf(ReadOnly, ReadFlag, ReadWrite)
 
         fun fromWire(value: String): AgentAccessLevel =
             when (value) {
                 ReadOnly.wireValue -> ReadOnly
                 ReadFlag.wireValue -> ReadFlag
+                ReadWrite.wireValue -> ReadWrite
                 else -> Other(value)
             }
     }
@@ -84,6 +98,12 @@ data class Agent(
     val kind: AgentKind,
     val label: String,
     val access: AgentAccessLevel,
+    /**
+     * OAuth agents only: the most the latest sign-in's scopes allow. The
+     * agent gets the narrower of this and [access]. Null for tokens.
+     */
+    val maxAccess: AgentAccessLevel? = null,
+    /** The folders the agent can see, `/`-delimited. */
     val folders: List<String> = listOf("INBOX"),
     val createdAt: Instant? = null,
     /** The latest sign-in for an OAuth agent; the mint date for a token. */
@@ -102,6 +122,17 @@ data class Agent(
                 revoked -> AgentStatus.REMOVED
                 else -> AgentStatus.EXPIRED
             }
+
+    /**
+     * True when the chosen level is above what the agent's last sign-in
+     * allowed, so it works at [maxAccess] until it signs in again.
+     */
+    val accessExceedsSignIn: Boolean
+        get() {
+            val chosen = access.rank ?: return false
+            val allowed = maxAccess?.rank ?: return false
+            return chosen > allowed
+        }
 }
 
 /**
@@ -128,6 +159,7 @@ internal data class AgentWire(
     val kind: String? = null,
     val label: String? = null,
     val access: String? = null,
+    @SerialName("max_access") val maxAccess: String? = null,
     val folders: List<String>? = null,
     @SerialName("created_at") val createdAt: Double? = null,
     @SerialName("connected_at") val connectedAt: Double? = null,
@@ -148,6 +180,7 @@ internal data class AgentWire(
             kind = if (kind == "oauth") AgentKind.OAUTH else AgentKind.TOKEN,
             label = label.orEmpty(),
             access = AgentAccessLevel.fromWire(access ?: AgentAccessLevel.ReadOnly.wireValue),
+            maxAccess = maxAccess?.let(AgentAccessLevel::fromWire),
             folders = folders.orEmpty(),
             createdAt = created,
             connectedAt = connectedAt.toInstant() ?: created,

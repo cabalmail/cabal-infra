@@ -21,6 +21,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -139,7 +140,7 @@ class AgentApiTest {
                    "connected_at": 1690000000, "expires_at": 1691000000, "last_used_at": null,
                    "revoked": false, "live": false},
                   {"agent_id": "fedcba9876543210", "kind": "token", "label": null,
-                   "access": "read_write", "created_at": 1680000000, "revoked": true, "live": false}
+                   "access": "read_write_delete", "created_at": 1680000000, "revoked": true, "live": false}
                 ]}
                 """.trimIndent()
             val server = Server(HttpStatusCode.OK to body)
@@ -163,7 +164,7 @@ class AgentApiTest {
             assertEquals(AgentStatus.EXPIRED, expired.status)
 
             assertEquals("", removed.label, "a null label reads as empty")
-            assertEquals(AgentAccessLevel.Other("read_write"), removed.access)
+            assertEquals(AgentAccessLevel.Other("read_write_delete"), removed.access)
             assertEquals(Instant.ofEpochSecond(1_680_000_000), removed.connectedAt, "falls back to created_at")
             assertEquals(AgentStatus.REMOVED, removed.status)
 
@@ -215,6 +216,33 @@ class AgentApiTest {
             val second = Json.parseToJsonElement(server.body(1)).jsonObject
             assertEquals(setOf("agent_id", "access"), second.keys)
             assertEquals("read_flag", server.bodyField(1, "access")?.content)
+        }
+
+    @Test
+    fun `updateAgent sends full access and folders, and reads the sign-in's level`() =
+        runTest {
+            val agent =
+                """
+                {"agent_id": "oauth-client1", "kind": "oauth", "label": "claude.ai",
+                 "access": "read_write", "max_access": "read_flag", "folders": ["Archive", "INBOX"],
+                 "created_at": 1700000000, "revoked": false, "live": true}
+                """.trimIndent()
+            val server = Server(HttpStatusCode.OK to agent, HttpStatusCode.OK to agent)
+
+            val updated = server.api.updateAgent("oauth-client1", access = AgentAccessLevel.ReadWrite)
+            server.api.updateAgent("oauth-client1", folders = listOf("INBOX", "Archive"))
+
+            assertEquals(AgentAccessLevel.ReadWrite, updated.access)
+            assertEquals(AgentAccessLevel.ReadFlag, updated.maxAccess)
+            assertTrue(updated.accessExceedsSignIn)
+            assertEquals(listOf("Archive", "INBOX"), updated.folders)
+            assertEquals("read_write", server.bodyField(0, "access")?.content)
+            val second = Json.parseToJsonElement(server.body(1)).jsonObject
+            assertEquals(setOf("agent_id", "folders"), second.keys)
+            assertEquals(
+                listOf("INBOX", "Archive"),
+                second.getValue("folders").jsonArray.map { it.jsonPrimitive.content },
+            )
         }
 
     @Test

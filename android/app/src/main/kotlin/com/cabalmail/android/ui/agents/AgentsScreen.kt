@@ -62,7 +62,7 @@ import com.cabalmail.kit.models.AgentStatus
  * `AgentsView`.
  *
  * A live agent's row opens [AgentDetailScreen] (rename, access level,
- * remove). Connecting Claude Code mints a token in [ConnectTokenAgentScreen];
+ * folders, remove). Connecting Claude Code mints a token in [ConnectTokenAgentScreen];
  * connecting claude.ai is a sign-in on claude.ai's side, so its row opens the
  * steps in [ConnectClaudeAiScreen].
  */
@@ -213,6 +213,7 @@ internal fun accessText(access: AgentAccessLevel): String =
     when (access) {
         AgentAccessLevel.ReadOnly -> stringResource(R.string.agents_access_read_only)
         AgentAccessLevel.ReadFlag -> stringResource(R.string.agents_access_read_flag)
+        AgentAccessLevel.ReadWrite -> stringResource(R.string.agents_access_read_write)
         is AgentAccessLevel.Other ->
             access.wireValue.split('_').joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
     }
@@ -224,6 +225,7 @@ internal fun accessDetail(access: AgentAccessLevel): String =
         when (access) {
             AgentAccessLevel.ReadOnly -> R.string.agents_access_read_only_detail
             AgentAccessLevel.ReadFlag -> R.string.agents_access_read_flag_detail
+            AgentAccessLevel.ReadWrite -> R.string.agents_access_read_write_detail
             is AgentAccessLevel.Other -> R.string.agents_access_other_detail
         },
     )
@@ -253,6 +255,7 @@ internal fun AgentsActionErrorSnackbar(
                 AgentsAction.TURN_OFF -> stringResource(R.string.agents_error_turn_off, it.detail)
                 AgentsAction.RENAME -> stringResource(R.string.agents_error_rename, it.label, it.detail)
                 AgentsAction.CHANGE_ACCESS -> stringResource(R.string.agents_error_access, it.label, it.detail)
+                AgentsAction.CHANGE_FOLDERS -> stringResource(R.string.agents_error_folders, it.label, it.detail)
                 AgentsAction.REMOVE -> stringResource(R.string.agents_error_remove, it.label, it.detail)
             }
         }
