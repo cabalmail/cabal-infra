@@ -216,10 +216,11 @@ def _payload(signal, silent):
     '''Builds the content-free APNs payload and its collapse id.
 
     `silent` selects a background (content-available) push with no alert:
-    macOS's notification daemon kills service extensions before they run
-    ("sluggish startup", an unresolved platform defect) AND only consults
-    willPresent while the app is frontmost, so an alert push to a Mac could
-    never be enriched. The Mac app instead receives this silent wake while
+    macOS's notification daemon killed our service extension before it ran
+    ("sluggish startup"; the extension has declared its subsystem since
+    #2658, which stops the kill, but Macs running an older build still have
+    it) AND only consults willPresent while the app is frontmost, so an
+    alert push to a Mac could not be enriched. The Mac app instead receives this silent wake while
     running (any focus state) and posts its own enriched local notification;
     a quit Mac app gets nothing, a trade the maintainer chose over a
     permanently generic banner. iOS keeps the alert form — its extension

@@ -285,9 +285,13 @@ team):
   sentinel). The optional notarized-artifact leg additionally needs
   `MAC_NSE_DEVID_PROFILE` alongside the existing Developer ID pair.
 
-On macOS the extension rarely gets to run: the system notification daemon
-kills service extensions before they receive the notification (a
-long-standing, unresolved platform defect). The dispatch Lambda therefore
+On macOS the extension is not what enriches notifications. Until the
+extension declared `NSExtension.Subsystems = [NSExtensionService_Subsystem]`
+in its Info.plist (#2658), the system notification daemon killed it before
+it received the notification ("Extension will be killed due to sluggish
+startup"); with the key its session starts and `didReceive` runs, but its
+read of the mirrored ID token has not been shown to work on macOS, and
+Macs on older builds still have the kill. The dispatch Lambda therefore
 sends Macs a *silent* push (`content-available: 1` with the `msgRef`, no
 alert) instead of an alert push. A running Mac app — focused or not —
 receives it, fetches the envelope, and posts an enriched local
@@ -304,9 +308,9 @@ Notifications) exist to make that rare: an opt-in launch-at-login item
 Items when approval is pending) and a menu-bar presence (on by default)
 whose status-item menu shows the Inbox unread count with Open / New
 Message / Quit actions, keeping the app legibly alive with every window
-closed. The extension ships regardless (a monthly automated check
-watches for the macOS fix that would let it take over the quit-app case
-without an app change).
+closed. The extension ships regardless. Letting it take over the quit-app case
+needs the dispatch Lambda to send alert pushes to Macs whose build
+carries the key, and the extension's token read verified on macOS.
 
 ## Android client configuration
 

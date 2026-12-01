@@ -692,6 +692,14 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).NotificationService"
+          # macOS only; the iOS extension must not declare it. Without it
+          # PlugInKit offers the extension only the UIKit subsystem, which
+          # refuses setup on macOS, the host session never starts, and
+          # usernoted kills the process after 2 s ("Extension will be killed
+          # due to sluggish startup") before didReceive runs (#2658). Apple's
+          # own Mac service extensions declare the same key.
+          Subsystems:
+            - NSExtensionService_Subsystem
         # Runtime team-prefix for the explicit-group keychain read (macOS
         # resolves group-less data-protection-keychain searches differently
         # from iOS; see PushHandoff.currentIdToken). Same expansion

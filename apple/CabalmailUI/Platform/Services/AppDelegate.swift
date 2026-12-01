@@ -79,9 +79,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Silent-push entry point. The server sends Macs a background push
     /// (`content-available: 1` plus `msgRef`, no alert) because alert
-    /// pushes could not be enriched: the NSE is killed by usernoted before
-    /// it runs, and `willPresent` — the previous in-app fallback — is only
-    /// called while the app is frontmost. A *running* app (any focus)
+    /// pushes could not be enriched: the NSE was killed by usernoted before
+    /// it ran (fixed since by its `Subsystems` Info.plist key, #2658, though
+    /// its enrichment on macOS is still unproven), and `willPresent` — the
+    /// previous in-app fallback — is only called while the app is frontmost. A *running* app (any focus)
     /// receives the silent push here, fetches the envelope, and posts an
     /// enriched local notification; macOS's normal foreground rule then
     /// handles presentation via `willPresent` below. A quit app receives
