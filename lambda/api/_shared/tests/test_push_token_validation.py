@@ -138,6 +138,26 @@ class PushRegisterTests(unittest.TestCase):
         self.assertEqual(UPDATES[0]['ExpressionAttributeValues'][':f'],
                          {'INBOX', 'Receipts'})
 
+    def test_alert_capable_true_is_stored(self):
+        response = _register({'bundle_id': 'com.cabalmail.CabalmailMac',
+                              'device_token': APNS_TOKEN_UPPER,
+                              'alert_capable': True})
+        self.assertEqual(response['statusCode'], 200)
+        update = UPDATES[0]
+        self.assertEqual(update['ExpressionAttributeNames']['#ac'], 'alert_capable')
+        self.assertIs(update['ExpressionAttributeValues'][':ac'], True)
+        self.assertIn('#ac = :ac', update['UpdateExpression'].split(' REMOVE ')[0])
+
+    def test_registration_without_alert_capable_removes_the_mark(self):
+        for body in ({}, {'alert_capable': False}, {'alert_capable': 'true'}):
+            UPDATES.clear()
+            response = _register({'bundle_id': 'com.cabalmail.CabalmailMac',
+                                  'device_token': APNS_TOKEN_UPPER, **body})
+            self.assertEqual(response['statusCode'], 200)
+            update = UPDATES[0]
+            self.assertNotIn(':ac', update['ExpressionAttributeValues'])
+            self.assertIn('#ac', update['UpdateExpression'].split(' REMOVE ')[1])
+
 
 class PushDeregisterTests(unittest.TestCase):
 

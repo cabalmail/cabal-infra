@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.72.0] - 2026-12-01
+
+### Added
+- Apple: **Mail notifications on a Mac with Cabalmail quit.** On macOS 27
+  and later the Mac app now registers as able to enrich an alert push
+  (`alert_capable` on `/push_register`), and `push_dispatch` sends such a
+  Mac the alert form instead of a silent push, so the notification
+  service extension shows sender, subject and snippet whether the app is
+  running or not. The running app no longer posts its own notification
+  for an alert push. Older builds and earlier macOS keep the silent push
+  and the app-posted notification.
+
+### Fixed
+- **Mac notification service extension no longer killed at startup.** The
+  macOS extension's Info.plist now declares
+  `NSExtension.Subsystems = [NSExtensionService_Subsystem]`. Without it
+  usernoted killed the extension after 2 s ("sluggish startup") before
+  `didReceive` ran; with it the session starts, measured on macOS 27.2
+  against an otherwise identical build (#2658).
+
 ## [1.71.0] - 2026-12-01
 
 ### Added

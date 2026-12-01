@@ -601,6 +601,12 @@ public struct PushDeviceRegistration: Sendable, Hashable {
     /// the field so the server keeps its stored value — the apps always
     /// send an explicit value (see `PushSettings.enabledFolders`).
     public let enabledFolders: [String]?
+    /// True when this build enriches an alert push itself, in its
+    /// Notification Service Extension. The server sends the Mac app silent
+    /// pushes unless its registration says so; iOS always gets alerts and
+    /// leaves this false. Sent only when true: a registration without it
+    /// clears the server's mark.
+    public let alertCapable: Bool
 
     public init(
         deviceToken: String,
@@ -608,7 +614,8 @@ public struct PushDeviceRegistration: Sendable, Hashable {
         platform: String = "ios",
         appVersion: String,
         locale: String,
-        enabledFolders: [String]? = nil
+        enabledFolders: [String]? = nil,
+        alertCapable: Bool = false
     ) {
         self.deviceToken = deviceToken
         self.bundleId = bundleId
@@ -616,6 +623,7 @@ public struct PushDeviceRegistration: Sendable, Hashable {
         self.appVersion = appVersion
         self.locale = locale
         self.enabledFolders = enabledFolders
+        self.alertCapable = alertCapable
     }
 }
 
