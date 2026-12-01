@@ -172,9 +172,20 @@ public final class PushRegistrar {
         #if os(iOS)
         static let name = "ios"
         static let fallbackBundleId = "com.cabalmail.Cabalmail"
+        /// iOS is always sent alert pushes; the mark is the Mac's.
+        static let alertCapable = false
         #else
         static let name = "macos"
         static let fallbackBundleId = "com.cabalmail.CabalmailMac"
+        /// Whether to register as able to enrich an alert push in the
+        /// Notification Service Extension, which is what makes the server
+        /// send this Mac alerts instead of silent pushes. The extension's
+        /// `Subsystems` key is what lets it run at all (#2658), and that was
+        /// measured on macOS 27 only, so an earlier macOS keeps the silent
+        /// push and the running app's own notification.
+        static var alertCapable: Bool {
+            if #available(macOS 27, *) { true } else { false }
+        }
         #endif
 
         /// One seam over UIKit/AppKit's identically-named registration
@@ -325,7 +336,8 @@ public final class PushRegistrar {
                 forInfoDictionaryKey: "CFBundleShortVersionString"
             ) as? String ?? "0",
             locale: Locale.current.identifier,
-            enabledFolders: PushSettings.enabledFolders(in: defaults)
+            enabledFolders: PushSettings.enabledFolders(in: defaults),
+            alertCapable: Platform.alertCapable
         )
         Task {
             do {
@@ -499,22 +511,39 @@ extension PushRegistrar {
 
 #if os(macOS)
 extension PushRegistrar {
-    /// Enriches a silent push while the app is running. macOS's
-    /// notification daemon used to kill our Notification Service Extension
-    /// before `didReceive` ever ran ("sluggish startup" — Apple forums
-    /// threads 693011 / 806789; the extension's `Subsystems` Info.plist key
-    /// has stopped that since #2658), so the server sends
-    /// Macs a background push instead of an alert and the running app does
-    /// the NSE's job itself: fetch the envelope through the session client
-    /// and post an enriched *local* notification, whose presentation then
-    /// follows the app's `willPresent` policy (sound only while active, full
-    /// banner otherwise). Called from `AppDelegate`'s
-    /// `didReceiveRemoteNotification`, which fires for a running app
-    /// regardless of focus. Returns false on any failure so the caller can
-    /// post the generic fallback (`presentGenericNotification`) — a generic
-    /// banner beats a silent drop. The NSE stays shipped; taking over the
-    /// app-not-running case needs the server to send Macs alert pushes
-    /// again, and the NSE's keychain read proven on macOS first.
+    /// A remote notification handed to the running app, which on macOS is
+    /// every one, alert or silent, at any focus state.
+    ///
+    /// An alert push is the system's to show: the Notification Service
+    /// Extension enriches it, with the app running or not, so posting one
+    /// here as well would notify twice. The server sends alerts only to a
+    /// Mac that registered as `alertCapable`.
+    ///
+    /// A silent push (`content-available` plus `msgRef`) is what every other
+    /// Mac gets, and the app does the extension's job for it: an enriched
+    /// local notification, or the generic "New mail" when that fails (no
+    /// session, fetch error), since a generic banner beats a silent drop.
+    func handleRemoteNotification(_ userInfo: [AnyHashable: Any]) async {
+        guard !PushMessageCoordinates.carriesAlert(userInfo) else { return }
+        guard let ref = PushMessageRef(userInfo: userInfo) else {
+            CabalmailLog.warn("Push", "silent push without a parseable msgRef; ignored")
+            return
+        }
+        if await !presentEnrichedNotification(for: ref) {
+            await presentGenericNotification(for: ref)
+        }
+    }
+
+    /// Enriches a silent push while the app is running: fetches the envelope
+    /// through the session client and posts an enriched *local*
+    /// notification, whose presentation then follows the app's `willPresent`
+    /// policy (sound only while active, full banner otherwise). The server
+    /// sends a Mac silent pushes when its build did not register as
+    /// `alertCapable`: there the extension cannot be relied on to run
+    /// (before its `Subsystems` key, #2658, macOS killed it at startup for
+    /// "sluggish startup" — Apple forums threads 693011 / 806789). Returns
+    /// false on any failure so the caller can post the generic fallback
+    /// (`presentGenericNotification`).
     func presentEnrichedNotification(for ref: PushMessageRef) async -> Bool {
         guard let client = await activeClient() else {
             CabalmailLog.warn("Push", "silent-push enrichment skipped: no signed-in session")

@@ -23,6 +23,10 @@ extension URLSessionApiClient {
         if let folders = registration.enabledFolders {
             body["enabled_folders"] = folders
         }
+        // Sent only when true; its absence clears the server's mark.
+        if registration.alertCapable {
+            body["alert_capable"] = true
+        }
         let request = try await post("/push_register", json: body)
         _ = try await send(request, expectedStatuses: 200..<300)
     }

@@ -55,7 +55,8 @@ NOT_CONFIGURED_TTL_SECONDS = 300
 LAST_SEEN_REFRESH_SECONDS = 12 * 3600
 
 # Bundle ids that receive silent (content-available) pushes instead of
-# alerts; see _payload's docstring for the macOS rationale.
+# alerts unless the token row is marked alert_capable; see _payload's
+# docstring for the macOS rationale.
 SILENT_BUNDLE_IDS = frozenset({'com.cabalmail.CabalmailMac'})
 
 # Warm-container caches: sender config/connections survive across
@@ -215,16 +216,16 @@ def _mark(user, device_token, attribute, value):
 def _payload(signal, silent):
     '''Builds the content-free APNs payload and its collapse id.
 
-    `silent` selects a background (content-available) push with no alert:
-    macOS's notification daemon killed our service extension before it ran
-    ("sluggish startup"; the extension has declared its subsystem since
-    #2658, which stops the kill, but Macs running an older build still have
-    it) AND only consults willPresent while the app is frontmost, so an
-    alert push to a Mac could not be enriched. The Mac app instead receives this silent wake while
-    running (any focus state) and posts its own enriched local notification;
-    a quit Mac app gets nothing, a trade the maintainer chose over a
-    permanently generic banner. iOS keeps the alert form — its extension
-    works.'''
+    `silent` selects a background (content-available) push with no alert,
+    for a Mac whose build cannot enrich an alert itself: before its service
+    extension declared its subsystem (#2658), macOS's notification daemon
+    killed the extension before it ran ("sluggish startup"), and macOS only
+    consults willPresent while the app is frontmost, so an alert push could
+    not be enriched. Such a Mac receives this silent wake while the app runs
+    (any focus state) and the app posts its own enriched local notification;
+    with the app quit it gets nothing. A Mac build that registers
+    alert_capable gets the alert form, as iOS always does: its extension
+    enriches the push whether or not the app is running.'''
     folder = signal['folder']
     uid = int(signal.get('uid') or 0)
     msg_id = signal.get('msg_id') or ''
@@ -261,6 +262,12 @@ def _fcm_data(signal):
     }
 
 
+def _wants_silent(row):
+    '''True for an Apple row that gets the silent form: a silent-by-default
+    bundle whose registration did not mark the build alert_capable.'''
+    return row['bundle_id'] in SILENT_BUNDLE_IDS and row.get('alert_capable') is not True
+
+
 def _send_row(client, row, signal, apns_payloads, collapse_id):
     '''Routes one token row to its platform's sender.
 
@@ -272,7 +279,7 @@ def _send_row(client, row, signal, apns_payloads, collapse_id):
     if row.get('platform') == 'android':
         client.send(row['device_token'], _fcm_data(signal))
     else:
-        silent = row['bundle_id'] in SILENT_BUNDLE_IDS
+        silent = _wants_silent(row)
         client.send(row['device_token'], row['bundle_id'],
                     apns_payloads[silent], collapse_id, background=silent)
 

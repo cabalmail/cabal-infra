@@ -213,6 +213,17 @@ def handler(event, _context):
         ':now': now,
     }
     removes = ['#lf']
+    # alert_capable: this build can enrich an alert push itself, so
+    # push_dispatch may send it one where the bundle would otherwise get a
+    # silent push (the Mac app; see push_dispatch's _payload). Not tri-state
+    # like enabled_folders: every registration states it, and a build that
+    # does not send it (an older one installed over a newer) loses the mark.
+    names['#ac'] = 'alert_capable'
+    if body.get('alert_capable') is True:
+        sets.append('#ac = :ac')
+        values[':ac'] = True
+    else:
+        removes.append('#ac')
     if auth_time:
         names['#at'] = 'auth_time'
         sets.append('#at = :at')
