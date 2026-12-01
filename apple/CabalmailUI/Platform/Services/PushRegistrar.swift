@@ -500,9 +500,10 @@ extension PushRegistrar {
 #if os(macOS)
 extension PushRegistrar {
     /// Enriches a silent push while the app is running. macOS's
-    /// notification daemon kills our Notification Service Extension before
-    /// `didReceive` ever runs (the long-standing "sluggish startup" platform
-    /// defect — Apple forums threads 693011 / 806789), so the server sends
+    /// notification daemon used to kill our Notification Service Extension
+    /// before `didReceive` ever ran ("sluggish startup" — Apple forums
+    /// threads 693011 / 806789; the extension's `Subsystems` Info.plist key
+    /// has stopped that since #2658), so the server sends
     /// Macs a background push instead of an alert and the running app does
     /// the NSE's job itself: fetch the envelope through the session client
     /// and post an enriched *local* notification, whose presentation then
@@ -511,8 +512,9 @@ extension PushRegistrar {
     /// `didReceiveRemoteNotification`, which fires for a running app
     /// regardless of focus. Returns false on any failure so the caller can
     /// post the generic fallback (`presentGenericNotification`) — a generic
-    /// banner beats a silent drop. The NSE stays shipped as-is; if Apple
-    /// fixes the platform it takes over the app-not-running case.
+    /// banner beats a silent drop. The NSE stays shipped; taking over the
+    /// app-not-running case needs the server to send Macs alert pushes
+    /// again, and the NSE's keychain read proven on macOS first.
     func presentEnrichedNotification(for ref: PushMessageRef) async -> Bool {
         guard let client = await activeClient() else {
             CabalmailLog.warn("Push", "silent-push enrichment skipped: no signed-in session")
