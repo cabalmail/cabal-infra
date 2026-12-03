@@ -7,7 +7,7 @@ Every message that reaches a mailbox from the internet records how its last hop 
 - **One hop.** Only the sender's server → smtp-in hop is recorded. Earlier hops (inside the sender's provider, or through relays) are unknown, and their `Received` claims are written by the sender, so they are not read.
 - **Opportunistic TLS.** Cabalmail publishes neither MTA-STS nor DANE (see [tentative/dane-mta-sts-plan.md](./tentative/dane-mta-sts-plan.md)), so senders don't verify smtp-in's certificate. A TLS session rules out passive eavesdropping on that hop, not an active attacker in the middle. A plaintext arrival is the strong signal; a TLS one is weak reassurance, which is why the clean case carries no badge.
 - **No post-quantum signal.** smtp-in negotiates the hybrid `X25519MLKEM768` group when a sender offers it, but sendmail does not report which group a session used. TLS 1.3 is therefore the best tier the stamp can tell apart: every amber session was certainly classical, and an unbadged TLS 1.3 session may or may not have been post-quantum.
-- **No badge is not a pass.** Mail between two Cabalmail addresses (smtp-out relays it straight to the imap tier), Sent copies, drafts, and anything delivered before the stamp existed carry no record and show no badge.
+- **No badge is not a pass.** Mail between two Cabalmail addresses (smtp-out relays it straight to the imap tier), Sent copies, drafts, and mail copied in over IMAP carry no record and show no badge.
 
 ## How it's recorded
 
@@ -29,4 +29,6 @@ Every message that reaches a mailbox from the internet records how its last hop 
    | TLS 1.3 or later, ≥ 128 bits | `{"tls": true, "version", "cipher", "bits", "badge": null}` |
    | anything else | same, with `"badge": "weak"` |
 
-Clients read `badge` and nothing else to decide what to show; the other fields are for a details view. Because the scale only warns, a stamp that got into a message some other way (an IMAP APPEND, or mail delivered before the filter existed) can make that message look worse than an unstamped one, never better.
+4. **Mail delivered before the stamp existed.** When a message has no stamp, `received_inbound_tls` reads the same hop straight from its `Received` chain. The envelope fetch includes a partial `BODY[HEADER.FIELDS (RECEIVED)]<0.2048>`, enough for the top two fields. Before the rename, smtp-in wrote its ECS task hostname (`ip-a-b-c-d.ec2.internal`, or `.<region>.compute.internal`), so the rule is structural: the top field is `from` a task host or `smtp-in.*` and `by` a task host (imap), and the next is `by` that same relay host. smtp-out has always called itself `smtp-out.<control domain>`, which the pattern excludes, so Cabalmail-to-Cabalmail mail is not read. A field cut off by the 2048-byte window is ignored. The same rule also covers mail delivered while the filter wasn't running, such as during the deploy that introduces it.
+
+Clients read `badge` and nothing else to decide what to show; the other fields are for a details view. A stamp always takes precedence over the chain. Because the scale only warns, a stamp or chain that got into a message some other way (an IMAP APPEND of mail from elsewhere) can make that message look worse than an unstamped one, never better. Ordinary providers' chains don't match the task-hostname pattern.
