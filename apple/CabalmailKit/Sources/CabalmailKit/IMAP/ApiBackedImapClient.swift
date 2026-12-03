@@ -278,7 +278,8 @@ public actor ApiBackedImapClient: ImapClient {
             size: nil,
             hasAttachments: raw.structure?.hasAttachments ?? false,
             isImportant: Self.isImportant(priority: raw.priority),
-            authResults: raw.authResults
+            authResults: raw.authResults,
+            inboundTls: raw.inboundTls
         )
     }
 
@@ -397,7 +398,8 @@ extension ApiBackedImapClient {
                 messageId: wire.messageId,
                 inReplyTo: wire.inReplyTo,
                 references: wire.references,
-                authResults: wire.authResults
+                authResults: wire.authResults,
+                inboundTls: wire.inboundTls
             )
             return SearchedEnvelope(envelope: Self.makeEnvelope(inner), folder: wire.folder)
         }
