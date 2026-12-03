@@ -66,6 +66,8 @@ Clients display senders' BIMI logos (fetched and sanitized server-side by the `f
 
 The smtp-in tier runs OpenDKIM and OpenDMARC milters that verify SPF, DKIM, and DMARC on every inbound message and stamp the verdicts into an `Authentication-Results` header under the control domain's authserv-id. The clients display the verdicts; nothing is rejected because of them. See [Inbound sender authentication](./inbound-auth.md) for the milter chain and the header trust rule.
 
+The envelope API also reads, from each message's `Received` chain, the TLS session the sending server used on its hop into smtp-in, and reports a warning badge for plaintext and pre-TLS-1.3 arrivals. See [Inbound transport encryption](./inbound-tls.md) for what the badge does and doesn't measure.
+
 # Browser extension
 
 The address-suggesting browser extension (Chrome + Safari) lets users mint a fresh Cabalmail address directly inside a sign-up form. Its backend is the eager-create model: addresses are created `pending` at commit time so DNS and the mail tiers converge before any verification mail arrives, then confirmed on form submit, on first mail arrival, or revoked by an hourly TTL reaper. See [Browser extension](./browser-extension.md) for the whole build, distribution, and operations story: building and loading the bundles, wiring the OAuth redirect URIs, verifying the pending-address lifecycle in a live environment, publishing to the Chrome Web Store and the App Store, and maintaining the form-detection corpus.

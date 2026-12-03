@@ -5,6 +5,69 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.73.0] - 2026-12-03
+
+### Added
+- Android: **Warning for mail sent unencrypted.** The reader's header chips
+  gain a TLS chip when a message reached Cabalmail without encryption ("TLS
+  none", in red) or over TLS older than 1.3 or with a key under 128 bits
+  ("TLS 1.2" and the like, in amber). A message that arrived over TLS 1.3
+  shows no chip. TalkBack reads what the chip means. It reads the
+  envelope's `inbound_tls` field; see `docs/inbound-tls.md`.
+- Apple: **Warning for mail that arrived unencrypted.** The reader's
+  sender-authentication row gains a TLS chip when a message reached
+  Cabalmail without encryption ("TLS none", in red) or over TLS older than
+  1.3 or with a key under 128 bits ("TLS 1.2" and the like, in amber). A
+  message that arrived over TLS 1.3 shows no chip, since that hop is one of
+  several and proves little on its own. The chip's hover and VoiceOver text
+  say what it means. It reads the envelope's `inbound_tls` field; see
+  `docs/inbound-tls.md`.
+- **Inbound TLS on envelopes.** Envelopes carry an `inbound_tls` field
+  describing the TLS session the sending server used on its hop into
+  smtp-in, with a `badge` of `plaintext`, `weak` (below TLS 1.3 or 128
+  bits) or none, for the clients to warn on. The Lambda reads it from the
+  top of each message's `Received` chain through a 2 KB partial fetch, so
+  mail delivered before this release is covered too; mail between Cabalmail
+  addresses carries none. smtp-in now names itself `smtp-in.<control
+  domain>` instead of its task hostname, which changes its SMTP greeting
+  and the host in its `Received` field. See `docs/inbound-tls.md`.
+
+### Changed
+- **One table of message rows for every mail list and reader, not yet in
+  use.** `MailSessionStore` gains `rows` (`MailRows`): envelopes by message,
+  kept only while a list, search or reader holds them, written by a fetch
+  or by the saved lists' announcements through the same write shields a
+  list's merge uses, and emptied at sign-out. Nothing reads or writes it
+  yet, so no build behaves differently (SQLite mail store, PR 3.1).
+
+### Fixed
+- **Linux client: `pin-project-lite` off a yanked release.** crates.io
+  yanked `pin-project-lite` 0.2.17 (and 0.2.16 and 0.2.18 with it), which
+  turned the `cargo deny` step of the Linux gate red for any pull request
+  that runs it. The client reaches the crate only through `tokio` and the
+  HTTP stack, so this is a lockfile bump (`linux/Cargo.lock`: 0.2.17 to
+  0.2.19) and no source change.
+
+### Security
+- **Hybrid post-quantum key exchange on the mail tiers.** All three images
+  now lead the system OpenSSL group list with `X25519MLKEM768`
+  (`docker/shared/enable-hybrid-kex.sh`), so a peer that offers the hybrid
+  group gets it and one that does not negotiates X25519 or P-256 as before.
+  That covers inbound SMTP on smtp-in, which until now answered every
+  handshake with P-256; outbound delivery from smtp-out, which now offers
+  the hybrid group to the receiving server; Dovecot's IMAP and submission
+  listeners; and the relay hop from smtp-in to imap. `in-sendmail.mc` and
+  `imap-sendmail.mc` set `confDH_PARAMETERS` to `none`, which stops the
+  AL2023 sendmail build pinning its server side to P-256. A TLS 1.2 sender
+  that supports only finite-field DHE key exchange can no longer complete a
+  handshake with smtp-in; TLS 1.2 with ECDHE and TLS 1.3 are unaffected.
+- **Hybrid post-quantum key exchange on the monitoring load balancer.** The
+  monitoring ALB's HTTPS listener moves from
+  `ELBSecurityPolicy-TLS13-1-2-2021-06` to
+  `ELBSecurityPolicy-TLS13-1-2-PQ-2025-09`: the same TLS 1.2/1.3 protocols
+  and ciphers, with ML-KEM hybrid groups offered to TLS 1.3 clients that ask
+  for them. No change for an environment with monitoring off.
+
 ## [1.72.0] - 2026-12-01
 
 ### Added

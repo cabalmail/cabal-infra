@@ -9,10 +9,11 @@ import CabalmailKit
 /// undoing a write made anywhere and a STATUS from counting it twice;
 /// `events`, the changes posted for every message list and reader;
 /// `mutations`, the one place the app's writes go through (a notification's
-/// actions aside, #1973), which uses the other three; and `folderPollers`,
+/// actions aside, #1973), which uses the other three; `folderPollers`,
 /// the change watching of the folders open in message lists, one watcher and
-/// tick per folder however many windows show it. The first three know
-/// nothing of each other.
+/// tick per folder however many windows show it; and `rows`, the envelopes
+/// by message that lists and readers are to share, which reads `shields`
+/// and which nothing uses yet. The first three know nothing of each other.
 ///
 /// `AppState` owns one (`mailStore`) for its whole life and resets it in place
 /// at sign-out (`forgetAccount()`), so a view model, or a write that answers
@@ -29,6 +30,11 @@ public final class MailSessionStore {
     /// and tick per folder, whose STATUS every list on it takes
     /// (`FolderPollers`).
     let folderPollers: FolderPollers
+    /// The account's envelopes by `MessageRef`, one copy for every list,
+    /// search and reader (`MailRows`). Built and reset here, and not yet
+    /// read or written by anything
+    /// (`docs/1.x/post-wave-3/sqlite-mail-store.md`, PR 3.1).
+    let rows: MailRows
 
     /// The session lifecycle's record of which clients' sessions have ended
     /// (`AppState.teardownGate`, which marks a client ended before sign-out
@@ -47,6 +53,7 @@ public final class MailSessionStore {
     init(teardownGate: SessionTeardownGate) {
         self.teardownGate = teardownGate
         folderPollers = FolderPollers(teardownGate: teardownGate)
+        rows = MailRows(shields: shields, teardownGate: teardownGate)
         mutations = MailMutationService(counts: counts, shields: shields, events: events, teardownGate: teardownGate)
         mutations.onListRefreshRequested = { [weak self] in self?.requestListRefresh() }
     }
@@ -215,6 +222,7 @@ public final class MailSessionStore {
     func forgetAccount() {
         counts.reset()
         shields.reset()
+        rows.reset()
         folderPollers.stopAll()
     }
 }

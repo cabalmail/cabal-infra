@@ -52,8 +52,22 @@ define(`confCACERT_PATH', `/etc/pki/tls/certs')dnl
 define(`confCACERT', `/etc/pki/tls/certs/__CERT_DOMAIN__.ca-bundle')dnl
 define(`confSERVER_CERT', `/etc/pki/tls/certs/__CERT_DOMAIN__.crt')dnl
 define(`confSERVER_KEY', `/etc/pki/tls/private/__CERT_DOMAIN__.key')dnl
+dnl Let the system OpenSSL group list decide the TLS key exchange. AL2023
+dnl builds sendmail with -DTLS_EC, which pins the server side to P-256
+dnl inside its DH setup; `none' skips that setup, so the list
+dnl docker/shared/enable-hybrid-kex.sh leads with X25519MLKEM768 applies
+dnl and a sender offering the hybrid post-quantum group gets it. Cost: no
+dnl TLS 1.2 finite-field DHE suites (TLS 1.2 ECDHE and TLS 1.3 are
+dnl unaffected).
+define(`confDH_PARAMETERS', `none')dnl
 FEATURE(`always_add_domain')dnl
 MASQUERADE_DOMAIN_FILE(`/etc/mail/masq-domains')dnl
+dnl Name the relay after its MX record instead of the task's ip-*.internal
+dnl hostname. Besides the greeting and the HELO to imap, this is the "by"
+dnl host of the Received field smtp-in writes for the internet hop, which is
+dnl how the envelope API's received_inbound_tls tells that hop from
+dnl smtp-out's (docs/inbound-tls.md).
+define(`confDOMAIN_NAME', `smtp-in.__CERT_DOMAIN__')dnl
 FEATURE(`nouucp',`reject')dnl
 FEATURE(`genericstable', `hash -o /etc/mail/genericstable')dnl
 FEATURE(`mailertable', `hash -o /etc/mail/mailertable')dnl
