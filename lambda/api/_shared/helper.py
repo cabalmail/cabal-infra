@@ -1413,11 +1413,13 @@ def key_exists(bucket, key):
 # References is not part of the RFC 3501 ENVELOPE, so it rides the same
 # header fetch as X-PRIORITY, as does Authentication-Results (stamped by
 # the smtp-in verification milters — phase 2 of
-# docs/0.10.x/inbound-auth-verification-plan.md). imapclient keys the
-# response dict by the requested atom, so the constant and the lookup in
-# envelope_dict must stay in lockstep — hence the single shared key.
+# docs/0.10.x/inbound-auth-verification-plan.md) and X-Cabal-Inbound-TLS
+# (stamped at delivery by the imap tier, docs/inbound-tls.md). imapclient
+# keys the response dict by the requested atom, so the constant and the
+# lookup in envelope_dict must stay in lockstep — hence the single shared
+# key.
 ENVELOPE_HEADER_FIELDS_KEY = \
-    'BODY[HEADER.FIELDS (X-PRIORITY REFERENCES AUTHENTICATION-RESULTS)]'
+    'BODY[HEADER.FIELDS (X-PRIORITY REFERENCES AUTHENTICATION-RESULTS X-CABAL-INBOUND-TLS)]'
 
 ENVELOPE_FETCH_KEYS = [
     'ENVELOPE', 'FLAGS', 'BODYSTRUCTURE', ENVELOPE_HEADER_FIELDS_KEY
@@ -1471,6 +1473,52 @@ def parse_auth_results(headers):
             if match and match.group(1) not in results:
                 results[match.group(1)] = match.group(2).lower()
     return results or None
+
+
+# The value cabal-transport-stamp.py writes: "none", or the TLS session of
+# the internet hop into smtp-in as sendmail reported it.
+_INBOUND_TLS_RE = re.compile(
+    r'^version=(TLSv(\d+)(?:\.(\d+))?|SSLv\d+); '
+    r'cipher=([A-Za-z0-9._+-]{1,64}); bits=(\d{1,4})$')
+
+
+def parse_inbound_tls(headers):
+    '''Reads the X-Cabal-Inbound-TLS stamp into the clients' badge model.
+
+    Returns None when the message carries no stamp (mail between Cabalmail
+    addresses, mail delivered before the stamp existed, anything appended
+    rather than delivered) or a stamp this parser does not recognise;
+    {"tls": False, "badge": "plaintext"} for a plain-SMTP hop; and for a
+    TLS hop {"tls": True, "version", "cipher", "bits", "badge"}, where
+    badge is "weak" below TLS 1.3 or 128 bits and None otherwise.
+
+    The badge only ever warns. Sendmail cannot report the key-exchange
+    group, so TLS 1.3 is the best tier it can see: everything "weak" was
+    certainly not post-quantum, and an unbadged TLS 1.3 session may or may
+    not have been (docs/inbound-tls.md). The same shape is why the stamp
+    needs no authserv-style trust check: delivery strips sender-supplied
+    copies, and a copy that slipped in another way can only make a message
+    look worse, never better, than an unstamped one.
+    '''
+    raw = headers.get('X-Cabal-Inbound-TLS')
+    if raw is None:
+        return None
+    value = ' '.join(str(raw).split())
+    if value == 'none':
+        return {"tls": False, "badge": "plaintext"}
+    match = _INBOUND_TLS_RE.match(value)
+    if not match:
+        return None
+    version, major, minor, cipher, bits = match.groups()
+    bits = int(bits)
+    modern = major is not None and (int(major), int(minor or 0)) >= (1, 3)
+    return {
+        "tls": True,
+        "version": version,
+        "cipher": cipher,
+        "bits": bits,
+        "badge": None if modern and bits >= 128 else "weak",
+    }
 
 
 def parse_message_ids(raw):
@@ -1549,7 +1597,8 @@ def envelope_dict(msgid, data):
         "message_id": parse_message_ids(envelope.message_id),
         "in_reply_to": parse_message_ids(envelope.in_reply_to),
         "references": parse_message_ids(headers.get('References'))[-MAX_REFERENCES_IDS:],
-        "auth_results": parse_auth_results(headers)
+        "auth_results": parse_auth_results(headers),
+        "inbound_tls": parse_inbound_tls(headers)
     }
 
 

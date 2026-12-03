@@ -114,7 +114,7 @@ def _solicited(subject, flags=(b'\\Seen',)):
         b'ENVELOPE': _envelope(subject),
         b'FLAGS': tuple(flags),
         b'BODYSTRUCTURE': (b'text', b'plain', (b'charset', b'utf-8'), None, None, b'7bit', 10, 1),
-        b'BODY[HEADER.FIELDS (X-PRIORITY REFERENCES AUTHENTICATION-RESULTS)]': b'',
+        b'BODY[HEADER.FIELDS (X-PRIORITY REFERENCES AUTHENTICATION-RESULTS X-CABAL-INBOUND-TLS)]': b'',
     }
 
 
