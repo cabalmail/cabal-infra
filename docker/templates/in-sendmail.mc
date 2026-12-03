@@ -55,9 +55,10 @@ define(`confSERVER_KEY', `/etc/pki/tls/private/__CERT_DOMAIN__.key')dnl
 dnl Let the system OpenSSL group list decide the TLS key exchange. AL2023
 dnl builds sendmail with -DTLS_EC, which pins the server side to P-256
 dnl inside its DH setup; `none' skips that setup, so the list
-dnl docker/smtp-in/Dockerfile leads with X25519MLKEM768 applies and a
-dnl sender offering the hybrid post-quantum group gets it. Cost: no TLS 1.2
-dnl finite-field DHE suites (TLS 1.2 ECDHE and TLS 1.3 are unaffected).
+dnl docker/shared/enable-hybrid-kex.sh leads with X25519MLKEM768 applies
+dnl and a sender offering the hybrid post-quantum group gets it. Cost: no
+dnl TLS 1.2 finite-field DHE suites (TLS 1.2 ECDHE and TLS 1.3 are
+dnl unaffected).
 define(`confDH_PARAMETERS', `none')dnl
 FEATURE(`always_add_domain')dnl
 MASQUERADE_DOMAIN_FILE(`/etc/mail/masq-domains')dnl

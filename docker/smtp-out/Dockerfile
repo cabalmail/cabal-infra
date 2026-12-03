@@ -31,6 +31,11 @@ RUN echo latest > /etc/dnf/vars/releasever \
     # key is unused and would flag as a leaked private key.
     && rm -f /etc/pki/tls/private/sendmail.key /etc/pki/tls/certs/sendmail.pem
 
+# Hybrid post-quantum key exchange: lead the system OpenSSL group list
+# with X25519MLKEM768 (see the script for why it is done this way).
+COPY shared/enable-hybrid-kex.sh           /tmp/enable-hybrid-kex.sh
+RUN /tmp/enable-hybrid-kex.sh && rm /tmp/enable-hybrid-kex.sh
+
 # Dovecot submission configuration
 COPY smtp-out/configs/dovecot/00-protocols.conf   /etc/dovecot/conf.d/00-protocols.conf
 COPY smtp-out/configs/dovecot/10-auth.conf        /etc/dovecot/conf.d/10-auth.conf

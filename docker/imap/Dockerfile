@@ -123,6 +123,11 @@ RUN echo latest > /etc/dnf/vars/releasever \
     # key is unused and would flag as a leaked private key.
     && rm -f /etc/pki/tls/private/sendmail.key /etc/pki/tls/certs/sendmail.pem
 
+# Hybrid post-quantum key exchange: lead the system OpenSSL group list
+# with X25519MLKEM768 (see the script for why it is done this way).
+COPY shared/enable-hybrid-kex.sh           /tmp/enable-hybrid-kex.sh
+RUN /tmp/enable-hybrid-kex.sh && rm /tmp/enable-hybrid-kex.sh
+
 # Xapian runtime library + fts_flatcurve plugin .so + licences,
 # staged by the builder. The plugin loads at dovecot startup once
 # 90-fts.conf adds it to mail_plugins.
