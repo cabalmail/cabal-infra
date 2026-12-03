@@ -26,19 +26,6 @@ SHELL=/usr/bin/false
 # accepts recipient-owned signal files, so the push path is unaffected.
 DROPPRIVS=yes
 
-# Inbound TLS stamp (docs/inbound-tls.md): rewrite the header so it carries
-# one X-Cabal-Inbound-TLS field describing the TLS session of the internet
-# hop into smtp-in, or none at all for mail that did not arrive that way,
-# discarding any copy the sender supplied. First, so every delivery below -
-# spam folder, user rules, pending decorations - stores the stamped header.
-# `w` reads the filter's exit status: on failure procmail keeps the header
-# it had and delivery carries on. The CABALTLSDONE guard runs it once
-# whichever rcfile copy runs first (same pattern as CABALRULESDONE below).
-:0 fhw
-* ! CABALTLSDONE ?? yes
-| /usr/local/bin/cabal-transport-stamp.py
-CABALTLSDONE=yes
-
 # Pending-address confirmation (docs/1.x/browser-extension-plan.md, Phase
 # 3.1.d): one :0wc rule per still-pending eagerly-created address, generated
 # into /etc/procmail-pending.rc by generate-config.sh on the reconfigure

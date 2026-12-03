@@ -206,9 +206,6 @@ COPY shared/cabal-maildir-deliver.sh       /usr/local/bin/cabal-maildir-deliver.
 COPY shared/cabal-rules-forward.sh         /usr/local/bin/cabal-rules-forward.sh
 COPY shared/cabal-forward-drain.sh         /usr/local/bin/cabal-forward-drain.sh
 COPY shared/cabal-append-drain.py          /usr/local/bin/cabal-append-drain.py
-# Header filter the first procmailrc recipe runs: records the TLS session
-# of the internet hop into smtp-in (docs/inbound-tls.md).
-COPY shared/cabal-transport-stamp.py       /usr/local/bin/cabal-transport-stamp.py
 COPY shared/cabal-rules-reply.sh           /usr/local/bin/cabal-rules-reply.sh
 COPY shared/test/compile-user-rules/fixture-rules.json \
      /usr/local/share/cabal/compile-user-rules/fixture-rules.json
@@ -217,7 +214,6 @@ COPY shared/test/compile-user-rules/golden.rc \
 RUN chmod +x /usr/local/bin/compile-user-rules.py \
              /usr/local/bin/compile-user-rules-selftest.py \
              /usr/local/bin/cabal-append-drain.py \
-             /usr/local/bin/cabal-transport-stamp.py \
              # No .sh suffix, so the blanket *.sh chmod below misses it.
              /usr/local/bin/confirm-cabal-address \
     && mkdir -p /etc/procmail-user \

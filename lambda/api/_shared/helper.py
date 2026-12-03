@@ -1413,19 +1413,16 @@ def key_exists(bucket, key):
 # References is not part of the RFC 3501 ENVELOPE, so it rides the same
 # header fetch as X-PRIORITY, as does Authentication-Results (stamped by
 # the smtp-in verification milters — phase 2 of
-# docs/0.10.x/inbound-auth-verification-plan.md) and X-Cabal-Inbound-TLS
-# (stamped at delivery by the imap tier, docs/inbound-tls.md). imapclient
-# keys the response dict by the requested atom, so the constant and the
-# lookup in envelope_dict must stay in lockstep — hence the single shared
-# key.
+# docs/0.10.x/inbound-auth-verification-plan.md). imapclient keys the
+# response dict by the requested atom, so the constant and the lookup in
+# envelope_dict must stay in lockstep — hence the single shared key.
 ENVELOPE_HEADER_FIELDS_KEY = \
-    'BODY[HEADER.FIELDS (X-PRIORITY REFERENCES AUTHENTICATION-RESULTS X-CABAL-INBOUND-TLS)]'
+    'BODY[HEADER.FIELDS (X-PRIORITY REFERENCES AUTHENTICATION-RESULTS)]'
 
-# The top of the Received chain, for mail the imap tier delivered before it
-# stamped X-Cabal-Inbound-TLS (received_inbound_tls). A partial fetch: only
-# the top two fields are read, and they run to roughly 600 bytes. Dovecot
-# answers a partial request under the key with only the origin octet, so the
-# request and the lookup differ.
+# The top of the Received chain, for inbound_tls (docs/inbound-tls.md). A
+# partial fetch: only the top two fields are read, and they run to roughly
+# 600 bytes. Dovecot answers a partial request under the key with only the
+# origin octet, so the request and the lookup differ.
 ENVELOPE_RECEIVED_FETCH = 'BODY[HEADER.FIELDS (RECEIVED)]<0.2048>'
 ENVELOPE_RECEIVED_KEY = b'BODY[HEADER.FIELDS (RECEIVED)]<0>'
 ENVELOPE_RECEIVED_LIMIT = 2048
@@ -1485,57 +1482,6 @@ def parse_auth_results(headers):
     return results or None
 
 
-# The value cabal-transport-stamp.py writes: "none", or the TLS session of
-# the internet hop into smtp-in as sendmail reported it.
-_INBOUND_TLS_RE = re.compile(
-    r'^version=(TLSv(\d+)(?:\.(\d+))?|SSLv\d+); '
-    r'cipher=([A-Za-z0-9._+-]{1,64}); bits=(\d{1,4})$')
-
-
-def _inbound_tls_from_stamp(value):
-    '''The badge model for one stamp value, or None if it is not one.'''
-    value = ' '.join(str(value).split())
-    if value == 'none':
-        return {"tls": False, "badge": "plaintext"}
-    match = _INBOUND_TLS_RE.match(value)
-    if not match:
-        return None
-    version, major, minor, cipher, bits = match.groups()
-    bits = int(bits)
-    modern = major is not None and (int(major), int(minor or 0)) >= (1, 3)
-    return {
-        "tls": True,
-        "version": version,
-        "cipher": cipher,
-        "bits": bits,
-        "badge": None if modern and bits >= 128 else "weak",
-    }
-
-
-def parse_inbound_tls(headers):
-    '''Reads the X-Cabal-Inbound-TLS stamp into the clients' badge model.
-
-    Returns None when the message carries no stamp (mail between Cabalmail
-    addresses, mail delivered before the stamp existed, anything appended
-    rather than delivered) or a stamp this parser does not recognise;
-    {"tls": False, "badge": "plaintext"} for a plain-SMTP hop; and for a
-    TLS hop {"tls": True, "version", "cipher", "bits", "badge"}, where
-    badge is "weak" below TLS 1.3 or 128 bits and None otherwise.
-
-    The badge only ever warns. Sendmail cannot report the key-exchange
-    group, so TLS 1.3 is the best tier it can see: everything "weak" was
-    certainly not post-quantum, and an unbadged TLS 1.3 session may or may
-    not have been (docs/inbound-tls.md). The same shape is why the stamp
-    needs no authserv-style trust check: delivery strips sender-supplied
-    copies, and a copy that slipped in another way can only make a message
-    look worse, never better, than an unstamped one.
-    '''
-    raw = headers.get('X-Cabal-Inbound-TLS')
-    if raw is None:
-        return None
-    return _inbound_tls_from_stamp(raw)
-
-
 # Hosts that can have written the top two Received fields of a delivery:
 # smtp-in under its MX name, or (before that name existed) any tier under
 # its ECS task hostname, ip-a-b-c-d.ec2.internal in us-east-1 and
@@ -1548,43 +1494,73 @@ _RECEIVED_BY_RE = re.compile(r'\bby\s+(\S+)', re.IGNORECASE)
 _RECEIVED_WITH_RE = re.compile(r'\bwith\s+(\S+)', re.IGNORECASE)
 _RECEIVED_TLS_RE = re.compile(
     r'\(version=(\S+)\s+cipher=(\S+)\s+bits=(\d+)\b', re.IGNORECASE)
+_TLS_VERSION_RE = re.compile(r'^(?:TLSv(\d+)(?:\.(\d+))?|SSLv\d+)$')
+_CIPHER_RE = re.compile(r'^[A-Za-z0-9._+-]{1,64}$')
 
 
 def received_inbound_tls(raw):
-    '''The badge model read from the top of the Received chain, or None.
+    '''The TLS session of the internet hop into smtp-in, as a badge model.
 
-    The fallback for mail with no X-Cabal-Inbound-TLS stamp, which is all
-    mail delivered before the imap tier wrote one. It applies the stamp
-    filter's hop rule (docker/shared/cabal-transport-stamp.py) to the fields
-    as they were written then: Received[0] is imap's record of the relay
-    hop, so its "by" host is an imap task, and Received[1] is the relay's
-    own record of the hop before it, "by" the host Received[0] names as
-    "from". imap's port 25 admits only the VPC, so on delivered mail both
-    are ours. The relay is smtp-in when it is not smtp-out: smtp-out has
-    always named itself smtp-out.<control domain>, which the host pattern
-    excludes, while smtp-in used its task hostname until it took
-    smtp-in.<control domain>.
+    Returns None when the message did not arrive from the internet through
+    smtp-in (mail between Cabalmail addresses, Sent copies, drafts, anything
+    appended rather than delivered) or its hop cannot be read;
+    {"tls": False, "badge": "plaintext"} for a plain-SMTP hop; and for a
+    TLS hop {"tls": True, "version", "cipher", "bits", "badge"}, where
+    badge is "weak" below TLS 1.3 or 128 bits and None otherwise. Clients
+    render None as no badge, which is not a pass.
+
+    Which hop. Received[0] is imap's record of the relay hop, so its "by"
+    host is an imap task, and Received[1] is the relay's own record of the
+    hop before it, "by" the host Received[0] names as "from". imap's port
+    25 admits only the VPC, so on delivered mail both are ours. The relay
+    is smtp-in when it is not smtp-out: smtp-out has always named itself
+    smtp-out.<control domain>, which the host pattern excludes, while
+    smtp-in used its ECS task hostname until it took
+    smtp-in.<control domain> (confDOMAIN_NAME in in-sendmail.mc).
+
+    What it says. Sendmail appends "(version=... cipher=... bits=...
+    verify=...)" to its Received field when STARTTLS ran; `verify` is left
+    out, since on this hop it describes the sender's client certificate.
+    Sendmail cannot report the key-exchange group, so TLS 1.3 is the best
+    tier it can see: everything "weak" was certainly not post-quantum, and
+    an unbadged TLS 1.3 session may or may not have been.
 
     raw is the partial ENVELOPE_RECEIVED_FETCH section: bytes, or None for
     NIL or a missing key. A section that filled the whole partial window
     may end mid-field, so its last field is not read.
 
-    Mail copied in over IMAP rather than delivered carries whatever chain
-    it was given. The task-hostname pattern keeps ordinary providers'
-    chains out, and the badge only warns, so a chain that did match could
-    only make such a message look worse.
+    Mail copied in over IMAP carries whatever chain it was given. The
+    task-hostname pattern keeps ordinary providers' chains out, and the
+    badge only warns, so a chain that did match could only make such a
+    message look worse.
     '''
     relay_hop = _delivered_relay_hop(raw)
     if relay_hop is None:
         return None
     tls = _RECEIVED_TLS_RE.search(relay_hop)
     if tls:
-        version, cipher, bits = tls.groups()
-        return _inbound_tls_from_stamp(f'version={version}; cipher={cipher}; bits={bits}')
+        return _tls_session(*tls.groups())
     protocol = _RECEIVED_WITH_RE.search(relay_hop)
     if protocol and protocol.group(1).upper() in ('SMTP', 'ESMTP', 'ESMTPA'):
-        return _inbound_tls_from_stamp('none')
+        return {"tls": False, "badge": "plaintext"}
     return None
+
+
+def _tls_session(version, cipher, bits):
+    '''The badge model for one sendmail TLS clause, or None if its values
+    are not the shape sendmail writes.'''
+    match = _TLS_VERSION_RE.match(version)
+    if not match or not _CIPHER_RE.match(cipher) or len(bits) > 4:
+        return None
+    major, minor = match.groups()
+    modern = major is not None and (int(major), int(minor or 0)) >= (1, 3)
+    return {
+        "tls": True,
+        "version": version,
+        "cipher": cipher,
+        "bits": int(bits),
+        "badge": None if modern and int(bits) >= 128 else "weak",
+    }
 
 
 def _delivered_relay_hop(raw):
@@ -1689,8 +1665,7 @@ def envelope_dict(msgid, data):
         "in_reply_to": parse_message_ids(envelope.in_reply_to),
         "references": parse_message_ids(headers.get('References'))[-MAX_REFERENCES_IDS:],
         "auth_results": parse_auth_results(headers),
-        "inbound_tls": (parse_inbound_tls(headers)
-                        or received_inbound_tls(data.get(ENVELOPE_RECEIVED_KEY)))
+        "inbound_tls": received_inbound_tls(data.get(ENVELOPE_RECEIVED_KEY))
     }
 
 

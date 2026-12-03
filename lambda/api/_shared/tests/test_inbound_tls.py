@@ -1,9 +1,6 @@
-'''Unit tests for helper.parse_inbound_tls, its Received-chain fallback
-received_inbound_tls, and their place in envelope_dict: the
-X-Cabal-Inbound-TLS stamp the imap tier writes at delivery
-(docker/shared/cabal-transport-stamp.py, docs/inbound-tls.md), or for older
-mail the top of the Received chain, becomes the `inbound_tls` badge model the
-clients render.
+'''Unit tests for helper.received_inbound_tls and its place in
+envelope_dict: the top of a message's Received chain becomes the
+`inbound_tls` badge model the clients render (docs/inbound-tls.md).
 
 No pytest harness in this repo; run under the stdlib:
 
@@ -69,58 +66,8 @@ sys.modules.setdefault('imap_session', _imap_session)
 
 
 import helper  # noqa: E402  pylint: disable=wrong-import-position
-from email.parser import HeaderParser  # noqa: E402  pylint: disable=wrong-import-position,wrong-import-order
 
 _HEADER_KEY = helper.ENVELOPE_HEADER_FIELDS_KEY.encode()
-
-
-def _parse(stamp):
-    return helper.parse_inbound_tls(
-        HeaderParser().parsestr(f'X-Cabal-Inbound-TLS: {stamp}\r\n'))
-
-
-class ParseInboundTlsTest(unittest.TestCase):
-    '''The stamp's three outcomes, and what is not a stamp.'''
-
-    def test_plaintext_is_a_red_badge(self):
-        self.assertEqual(_parse('none'), {"tls": False, "badge": "plaintext"})
-
-    def test_tls13_has_no_badge(self):
-        self.assertEqual(
-            _parse('version=TLSv1.3; cipher=TLS_AES_256_GCM_SHA384; bits=256'),
-            {"tls": True, "version": "TLSv1.3", "cipher": "TLS_AES_256_GCM_SHA384",
-             "bits": 256, "badge": None})
-
-    def test_below_tls13_is_weak(self):
-        for version in ('TLSv1.2', 'TLSv1.1', 'TLSv1', 'SSLv3'):
-            with self.subTest(version=version):
-                parsed = _parse(f'version={version}; cipher=ECDHE-RSA-AES256-GCM-SHA384; bits=256')
-                self.assertEqual(parsed['badge'], 'weak')
-                self.assertEqual(parsed['version'], version)
-
-    def test_short_keys_are_weak_even_on_tls13(self):
-        self.assertEqual(
-            _parse('version=TLSv1.3; cipher=TLS_AES_128_GCM_SHA256; bits=128')['badge'], None)
-        self.assertEqual(
-            _parse('version=TLSv1.3; cipher=SOMETHING_SMALL; bits=112')['badge'], 'weak')
-
-    def test_a_later_tls_version_is_not_weak(self):
-        self.assertIsNone(_parse('version=TLSv1.4; cipher=X; bits=256')['badge'])
-
-    def test_folded_stamp_is_read(self):
-        parsed = helper.parse_inbound_tls(HeaderParser().parsestr(
-            'X-Cabal-Inbound-TLS: version=TLSv1.2;\r\n cipher=AES; bits=256\r\n'))
-        self.assertEqual(parsed['badge'], 'weak')
-
-    def test_no_stamp_is_none(self):
-        self.assertIsNone(helper.parse_inbound_tls(HeaderParser().parsestr('Subject: x\r\n')))
-
-    def test_unrecognised_stamps_are_none(self):
-        for stamp in ('None', 'plaintext', 'version=TLSv1.3', 'version=TLSv1.3; bits=256',
-                      'version=TLSv1.3; cipher=a;b; bits=256', 'version=QUIC; cipher=X; bits=256',
-                      'version=TLSv1.3; cipher=X; bits=256; extra=1'):
-            with self.subTest(stamp=stamp):
-                self.assertIsNone(_parse(stamp))
 
 
 # Received chains as Dovecot returns the partial section (CRLF, folded),
@@ -169,15 +116,56 @@ SMTP_OUT_LOOPBACK = (
     'Received: from ip-10-64-1-79.ec2.internal (localhost [127.0.0.1])\n'
     '\tby smtp-out.example.net (8.18.2/8.18.2) with ESMTP id 67I6YpMk003274\n'
     '\tfor <a@b.example.com>; Tue, 18 Aug 2026 06:34:51 GMT\n')
-# smtp-in under its MX name, delivered by an imap without the stamp filter
-# (the deploy window, or a failed filter).
+# smtp-in under its MX name (confDOMAIN_NAME), as mail arrives from now on.
 IMAP_FROM_NEW_SMTP_IN = IMAP_FROM_OLD_SMTP_IN.replace(
     'from ip-10-64-17-201.ec2.internal (', 'from smtp-in.example.net (', 1)
 NEW_SMTP_IN_PLAIN = OLD_SMTP_IN_PLAIN.replace(
     'by ip-10-64-17-201.ec2.internal', 'by smtp-in.example.net')
 
 
-class ReceivedFallbackTest(unittest.TestCase):
+def _with_clause(clause):
+    '''An old-smtp-in chain whose MX hop carries the given TLS clause.'''
+    return _chain(IMAP_FROM_OLD_SMTP_IN, OLD_SMTP_IN_TLS12.replace(
+        '(version=TLSv1.2 cipher=ECDHE-ECDSA-CHACHA20-POLY1305 bits=256 verify=NO)', clause))
+
+
+class TlsTierTest(unittest.TestCase):
+    '''How a TLS clause maps to a badge.'''
+
+    def test_tls13_has_no_badge(self):
+        self.assertEqual(
+            helper.received_inbound_tls(_with_clause(
+                '(version=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384 bits=256 verify=NO)')),
+            {"tls": True, "version": "TLSv1.3", "cipher": "TLS_AES_256_GCM_SHA384",
+             "bits": 256, "badge": None})
+
+    def test_below_tls13_is_weak(self):
+        for version in ('TLSv1.2', 'TLSv1.1', 'TLSv1', 'SSLv3'):
+            with self.subTest(version=version):
+                built = helper.received_inbound_tls(_with_clause(
+                    f'(version={version} cipher=ECDHE-RSA-AES256-GCM-SHA384 bits=256 verify=NO)'))
+                self.assertEqual(built['badge'], 'weak')
+                self.assertEqual(built['version'], version)
+
+    def test_key_size_threshold(self):
+        self.assertIsNone(helper.received_inbound_tls(_with_clause(
+            '(version=TLSv1.3 cipher=TLS_AES_128_GCM_SHA256 bits=128 verify=NO)'))['badge'])
+        self.assertEqual(helper.received_inbound_tls(_with_clause(
+            '(version=TLSv1.3 cipher=SMALL bits=112 verify=NO)'))['badge'], 'weak')
+
+    def test_a_later_tls_version_is_not_weak(self):
+        self.assertIsNone(helper.received_inbound_tls(_with_clause(
+            '(version=TLSv1.4 cipher=X bits=256 verify=NO)'))['badge'])
+
+    def test_values_sendmail_would_not_write_claim_nothing(self):
+        for clause in ('(version=QUIC cipher=X bits=256 verify=NO)',
+                       '(version=TLSv1.3 cipher=a;b bits=256 verify=NO)',
+                       '(version=TLSv1.3 cipher=X bits=99999 verify=NO)'):
+            with self.subTest(clause=clause):
+                self.assertIsNone(helper.received_inbound_tls(_with_clause(clause)))
+
+
+class ReceivedChainTest(unittest.TestCase):
     '''received_inbound_tls on the chains mail was delivered with.'''
 
     def test_old_inbound_tls12_is_weak(self):
@@ -197,7 +185,7 @@ class ReceivedFallbackTest(unittest.TestCase):
         self.assertEqual(built['version'], 'TLSv1.3')
         self.assertIsNone(built['badge'])
 
-    def test_unstamped_mail_through_renamed_smtp_in(self):
+    def test_mail_through_renamed_smtp_in(self):
         self.assertEqual(
             helper.received_inbound_tls(_chain(IMAP_FROM_NEW_SMTP_IN, NEW_SMTP_IN_PLAIN)),
             {"tls": False, "badge": "plaintext"})
@@ -255,7 +243,7 @@ class ReceivedFallbackTest(unittest.TestCase):
 
 
 class EnvelopeInboundTlsTest(unittest.TestCase):
-    '''envelope_dict reads the stamp, and the Received chain without one.'''
+    '''envelope_dict reads inbound_tls from the partial Received section.'''
 
     @staticmethod
     def _entry(header_fields, received=None):
@@ -270,40 +258,36 @@ class EnvelopeInboundTlsTest(unittest.TestCase):
             helper.ENVELOPE_RECEIVED_KEY: received,
         }
 
-    def test_the_fetch_asks_for_the_stamp_and_the_chain(self):
-        self.assertIn('X-CABAL-INBOUND-TLS', helper.ENVELOPE_HEADER_FIELDS_KEY)
-        self.assertIn(helper.ENVELOPE_HEADER_FIELDS_KEY, helper.ENVELOPE_FETCH_KEYS)
+    def test_the_fetch_asks_for_the_chain(self):
         self.assertIn(helper.ENVELOPE_RECEIVED_FETCH, helper.ENVELOPE_FETCH_KEYS)
         self.assertTrue(helper.ENVELOPE_RECEIVED_FETCH.endswith(
             f'<0.{helper.ENVELOPE_RECEIVED_LIMIT}>'))
 
-    def test_stamped_envelope_carries_the_badge(self):
+    def test_inbound_envelope_carries_the_badge(self):
         built = helper.envelope_dict(1, self._entry(
-            b'X-Priority: 1\r\nX-Cabal-Inbound-TLS: none\r\n\r\n'))
-        self.assertEqual(built['inbound_tls'], {"tls": False, "badge": "plaintext"})
-        self.assertEqual(built['priority'], ['priority-1'])
-
-    def test_the_stamp_wins_over_the_chain(self):
-        built = helper.envelope_dict(2, self._entry(
-            b'X-Cabal-Inbound-TLS: none\r\n\r\n',
-            _chain(IMAP_FROM_OLD_SMTP_IN_2, PROD_SMTP_OUT_TO_OLD_SMTP_IN)))
-        self.assertEqual(built['inbound_tls']['badge'], 'plaintext')
-
-    def test_unstamped_envelope_falls_back_to_the_chain(self):
-        built = helper.envelope_dict(3, self._entry(
             b'X-Priority: 1\r\n', _chain(IMAP_FROM_OLD_SMTP_IN, OLD_SMTP_IN_TLS12)))
         self.assertEqual(built['inbound_tls']['badge'], 'weak')
+        self.assertEqual(built['priority'], ['priority-1'])
 
-    def test_neither_gives_none(self):
-        self.assertIsNone(helper.envelope_dict(4, self._entry(b'X-Priority: 1\r\n'))['inbound_tls'])
-        self.assertIsNone(helper.envelope_dict(5, self._entry(None))['inbound_tls'])
-        self.assertIsNone(helper.envelope_dict(6, self._entry(
+    def test_a_sender_supplied_header_is_not_read(self):
+        # Nothing writes X-Cabal-Inbound-TLS; a copy in the message is the
+        # sender's, and the chain alone decides.
+        built = helper.envelope_dict(2, self._entry(
+            b'X-Cabal-Inbound-TLS: none\r\n',
+            _chain(IMAP_FROM_OLD_SMTP_IN_2, PROD_SMTP_OUT_TO_OLD_SMTP_IN)))
+        self.assertIsNone(built['inbound_tls']['badge'])
+        self.assertNotIn('INBOUND-TLS', helper.ENVELOPE_HEADER_FIELDS_KEY)
+
+    def test_internal_and_empty_envelopes_carry_none(self):
+        self.assertIsNone(helper.envelope_dict(3, self._entry(b'X-Priority: 1\r\n'))['inbound_tls'])
+        self.assertIsNone(helper.envelope_dict(4, self._entry(None))['inbound_tls'])
+        self.assertIsNone(helper.envelope_dict(5, self._entry(
             None, _chain(IMAP_FROM_SMTP_OUT, SMTP_OUT_LOOPBACK)))['inbound_tls'])
 
     def test_a_missing_chain_key_is_tolerated(self):
         entry = self._entry(b'')
         del entry[helper.ENVELOPE_RECEIVED_KEY]
-        self.assertIsNone(helper.envelope_dict(7, entry)['inbound_tls'])
+        self.assertIsNone(helper.envelope_dict(6, entry)['inbound_tls'])
 
 
 if __name__ == '__main__':

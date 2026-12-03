@@ -66,7 +66,7 @@ Clients display senders' BIMI logos (fetched and sanitized server-side by the `f
 
 The smtp-in tier runs OpenDKIM and OpenDMARC milters that verify SPF, DKIM, and DMARC on every inbound message and stamp the verdicts into an `Authentication-Results` header under the control domain's authserv-id. The clients display the verdicts; nothing is rejected because of them. See [Inbound sender authentication](./inbound-auth.md) for the milter chain and the header trust rule.
 
-At delivery the imap tier also records the TLS session the sending server used on its hop into smtp-in, as an `X-Cabal-Inbound-TLS` header that the envelope API turns into a warning badge for plaintext and pre-TLS-1.3 arrivals. See [Inbound transport encryption](./inbound-tls.md) for what the badge does and doesn't measure.
+The envelope API also reads, from each message's `Received` chain, the TLS session the sending server used on its hop into smtp-in, and reports a warning badge for plaintext and pre-TLS-1.3 arrivals. See [Inbound transport encryption](./inbound-tls.md) for what the badge does and doesn't measure.
 
 # Browser extension
 

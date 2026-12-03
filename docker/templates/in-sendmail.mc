@@ -65,7 +65,7 @@ MASQUERADE_DOMAIN_FILE(`/etc/mail/masq-domains')dnl
 dnl Name the relay after its MX record instead of the task's ip-*.internal
 dnl hostname. Besides the greeting and the HELO to imap, this is the "by"
 dnl host of the Received field smtp-in writes for the internet hop, which is
-dnl how cabal-transport-stamp.py on the imap tier tells that hop from
+dnl how the envelope API's received_inbound_tls tells that hop from
 dnl smtp-out's (docs/inbound-tls.md).
 define(`confDOMAIN_NAME', `smtp-in.__CERT_DOMAIN__')dnl
 FEATURE(`nouucp',`reject')dnl
