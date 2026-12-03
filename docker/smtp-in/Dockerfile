@@ -71,20 +71,9 @@ RUN echo latest > /etc/dnf/vars/releasever \
     && rm -f /etc/pki/tls/private/sendmail.key /etc/pki/tls/certs/sendmail.pem
 
 # Hybrid post-quantum key exchange: lead the system OpenSSL group list
-# with X25519MLKEM768, which AL2023's DEFAULT crypto-policy omits. The `?'
-# keeps the list parsing on an OpenSSL without the group. sendmail is
-# setgid, so OpenSSL ignores OPENSSL_CONF for it and only this system file
-# applies; in-sendmail.mc sets confDH_PARAMETERS to `none' so sendmail
-# honours it. The back-end file is a symlink into /usr/share, replaced
-# here with an edited copy. The grep fails the build if a crypto-policies
-# update changes the line's shape, or openssl-libs no longer has the group.
-RUN f=/etc/crypto-policies/back-ends/opensslcnf.config \
-    && sed 's/^Groups = /Groups = ?*X25519MLKEM768:/' "$(readlink -f "$f")" > /tmp/opensslcnf.config \
-    && rm "$f" \
-    && install -m 0644 /tmp/opensslcnf.config "$f" \
-    && rm /tmp/opensslcnf.config \
-    && grep -q '^Groups = ?\*X25519MLKEM768:' "$f" \
-    && openssl list -kem-algorithms | grep -q X25519MLKEM768
+# with X25519MLKEM768 (see the script for why it is done this way).
+COPY shared/enable-hybrid-kex.sh           /tmp/enable-hybrid-kex.sh
+RUN /tmp/enable-hybrid-kex.sh && rm /tmp/enable-hybrid-kex.sh
 
 # OpenDMARC binary + library from the builder stage (opendmarc-check and
 # the perl reporting tools are deliberately not copied), plus a service

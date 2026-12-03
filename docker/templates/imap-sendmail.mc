@@ -40,6 +40,12 @@ define(`confCACERT_PATH', `/etc/pki/tls/certs')dnl
 define(`confCACERT', `/etc/pki/tls/certs/__CERT_DOMAIN__.ca-bundle')dnl
 define(`confSERVER_CERT', `/etc/pki/tls/certs/__CERT_DOMAIN__.crt')dnl
 define(`confSERVER_KEY', `/etc/pki/tls/private/__CERT_DOMAIN__.key')dnl
+dnl Same as in-sendmail.mc: skip sendmail's DH setup, which on AL2023 pins
+dnl the server side to P-256, so the group list
+dnl docker/shared/enable-hybrid-kex.sh leads with X25519MLKEM768 applies to
+dnl the relay hop from smtp-in. The only peers here are our own tiers,
+dnl which never need the TLS 1.2 finite-field DHE suites this gives up.
+define(`confDH_PARAMETERS', `none')dnl
 define(`confTO_IDENT', `0')dnl
 FEATURE(`no_default_msa',`dnl')dnl
 FEATURE(`smrsh',`/usr/sbin/smrsh')dnl
