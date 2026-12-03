@@ -25,8 +25,11 @@ resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.uptime.arn
   port              = 443
   protocol          = "HTTPS"
-  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
-  certificate_arn   = var.cert_arn
+  # Same protocols and ciphers as ELBSecurityPolicy-TLS13-1-2-2021-06, plus
+  # hybrid post-quantum key exchange (ML-KEM) for TLS 1.3 clients that offer
+  # it. Clients that do not still get the classical groups.
+  ssl_policy      = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
+  certificate_arn = var.cert_arn
 
   default_action {
     type  = "authenticate-cognito"
