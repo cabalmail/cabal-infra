@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
@@ -85,6 +86,7 @@ import com.cabalmail.kit.compose.ReplyBuilder
 import com.cabalmail.kit.models.Attachment
 import com.cabalmail.kit.models.AuthResults
 import com.cabalmail.kit.models.Envelope
+import com.cabalmail.kit.models.InboundTlsWarning
 import com.cabalmail.kit.models.mailboxDisplayName
 import com.cabalmail.kit.models.readerModeHtml
 import com.cabalmail.kit.models.sentInstant
@@ -657,18 +659,45 @@ internal fun ReaderFlagButton(
 @StringRes
 internal fun readerReadToggleLabel(isSeen: Boolean): Int = if (isSeen) R.string.mark_unread else R.string.mark_read
 
-/** SPF/DKIM/DMARC verdicts and the priority marker (plan §4.3). */
+/** How a header chip is tinted: a pass, an advisory failure, or a danger. */
+internal enum class HeaderChipTone { Ok, Warning, Danger }
+
+private data class HeaderChip(
+    val label: String,
+    val tone: HeaderChipTone,
+    /** What TalkBack reads instead of [label], when the label alone is too terse. */
+    val description: String? = null,
+)
+
+/**
+ * SPF/DKIM/DMARC verdicts, the priority marker (plan §4.3), and the
+ * transport-encryption warning: a danger "TLS none" chip when the message
+ * reached Cabalmail unencrypted, a warning "TLS 1.2" (or similar) chip when
+ * it arrived over TLS older than 1.3 or with a short key, and no chip for a
+ * clean session, since the hop it measures is one of several and
+ * opportunistic TLS proves little (docs/inbound-tls.md).
+ */
 @Composable
 private fun HeaderChips(envelope: Envelope) {
     val results: AuthResults? = envelope.authResults
+    val tlsWarning = envelope.inboundTls?.warning
     val chips =
         buildList {
             if (envelope.isHighPriority) {
-                add(stringResource(R.string.priority_high) to true)
+                add(HeaderChip(stringResource(R.string.priority_high), HeaderChipTone.Ok))
             }
-            results?.spf?.let { add("SPF $it" to (it == "pass")) }
-            results?.dkim?.let { add("DKIM $it" to (it == "pass")) }
-            results?.dmarc?.let { add("DMARC $it" to (it == "pass")) }
+            results?.spf?.let { add(HeaderChip("SPF $it", authChipTone(it))) }
+            results?.dkim?.let { add(HeaderChip("DKIM $it", authChipTone(it))) }
+            results?.dmarc?.let { add(HeaderChip("DMARC $it", authChipTone(it))) }
+            if (tlsWarning != null) {
+                add(
+                    HeaderChip(
+                        label = "TLS ${tlsWarning.chipToken}",
+                        tone = inboundTlsChipTone(tlsWarning),
+                        description = inboundTlsDescription(tlsWarning),
+                    ),
+                )
+            }
         }
     if (chips.isEmpty()) {
         return
@@ -677,21 +706,86 @@ private fun HeaderChips(envelope: Envelope) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.padding(top = 6.dp),
     ) {
-        chips.forEach { (label, ok) ->
+        chips.forEach { chip ->
             // A pass is the success wash; a failure the warning wash, since
-            // it is advisory about the message rather than an app error.
+            // it is advisory about the message rather than an app error; an
+            // unencrypted arrival the danger wash.
+            val (wash, foreground) =
+                when (chip.tone) {
+                    HeaderChipTone.Ok -> ColorTokens.successWash() to ColorTokens.successFg()
+                    HeaderChipTone.Warning -> ColorTokens.warningWash() to ColorTokens.warningFg()
+                    HeaderChipTone.Danger -> ColorTokens.dangerWash() to ColorTokens.dangerFg()
+                }
             Surface(
                 shape = MaterialTheme.shapes.small,
-                color = if (ok) ColorTokens.successWash() else ColorTokens.warningWash(),
-                contentColor = if (ok) ColorTokens.successFg() else ColorTokens.warningFg(),
+                color = wash,
+                contentColor = foreground,
+                modifier =
+                    chip.description?.let { description ->
+                        Modifier.clearAndSetSemantics { contentDescription = description }
+                    } ?: Modifier,
             ) {
                 Text(
-                    text = label,
+                    text = chip.label,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }
+    }
+}
+
+/** A verdict chip's tone: only `pass` is a pass; everything else advises. */
+internal fun authChipTone(verdict: String): HeaderChipTone =
+    if (verdict ==
+        "pass"
+    ) {
+        HeaderChipTone.Ok
+    } else {
+        HeaderChipTone.Warning
+    }
+
+/** Red for an unencrypted hop, amber for a weak one. Pure, so it unit-tests without Compose. */
+internal fun inboundTlsChipTone(warning: InboundTlsWarning): HeaderChipTone =
+    when (warning) {
+        InboundTlsWarning.Plaintext -> HeaderChipTone.Danger
+        is InboundTlsWarning.Weak -> HeaderChipTone.Warning
+    }
+
+/** The string resource that explains [warning] to TalkBack. Pure, so it unit-tests without Compose. */
+@StringRes
+internal fun inboundTlsDescriptionRes(warning: InboundTlsWarning): Int =
+    when (warning) {
+        InboundTlsWarning.Plaintext -> R.string.inbound_tls_plaintext_description
+        is InboundTlsWarning.Weak ->
+            if (warning.isShortKeyOnly) {
+                R.string.inbound_tls_short_key_description
+            } else {
+                R.string.inbound_tls_weak_description
+            }
+    }
+
+/** "1.2" reads as "TLS 1.2"; a non-TLS token ("SSLv3") as itself. */
+internal fun inboundTlsProtocolName(version: String): String =
+    if (version.firstOrNull()?.isDigit() ==
+        true
+    ) {
+        "TLS $version"
+    } else {
+        version
+    }
+
+@Composable
+private fun inboundTlsDescription(warning: InboundTlsWarning): String {
+    val res = inboundTlsDescriptionRes(warning)
+    return when (warning) {
+        InboundTlsWarning.Plaintext -> stringResource(res)
+        is InboundTlsWarning.Weak ->
+            if (warning.isShortKeyOnly) {
+                stringResource(res, warning.version, warning.bits ?: 0)
+            } else {
+                stringResource(res, inboundTlsProtocolName(warning.version))
+            }
     }
 }
 

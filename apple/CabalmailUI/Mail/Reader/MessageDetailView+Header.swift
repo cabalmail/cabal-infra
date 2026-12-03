@@ -96,9 +96,14 @@ extension MessageDetailView {
                 .fixedSize()
         }
         // Sender-authentication verdicts, rendered in all three states
-        // ("Not verified" muted). Bucketing lives in CabalmailKit; see
-        // `AuthResultsLine`.
-        AuthResultsLine(results: envelope.authResults, showsWarning: showsAuthWarning)
+        // ("Not verified" muted), and the transport-encryption chip when the
+        // message arrived unencrypted or weakly encrypted. Bucketing lives in
+        // CabalmailKit; see `AuthResultsLine` and `InboundTlsChip`.
+        AuthResultsLine(
+            results: envelope.authResults,
+            showsWarning: showsAuthWarning,
+            inboundTls: envelope.inboundTls
+        )
         // Flag chips (`FlagChips`): one per flag the message carries, the
         // system flag included, in palette order. They read the view
         // model's optimistic state, so a toggle from the toolbar or the

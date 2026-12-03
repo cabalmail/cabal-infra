@@ -27,4 +27,4 @@ Nothing is stored. The envelope fetch reads it from each message's own `Received
 
    `verify=` is dropped: on this hop it describes the sender's client certificate, which senders almost never present.
 
-Clients read `badge` and nothing else to decide what to show; the other fields are for a details view. Mail copied in over IMAP carries whatever chain it was given. Ordinary providers' chains don't match the task-hostname pattern, and because the scale only warns, a chain that did match could make the message look worse, never better.
+Clients read `badge` and nothing else to decide what to show; the other fields are for a details view. The Apple and Android readers put a chip in the sender-authentication row: "TLS none" in the danger colour for `plaintext`, "TLS 1.2" (the session's version) in the warning colour for `weak`, and nothing otherwise. Its hover, VoiceOver and TalkBack text explain it. Mail copied in over IMAP carries whatever chain it was given. Ordinary providers' chains don't match the task-hostname pattern, and because the scale only warns, a chain that did match could make the message look worse, never better.

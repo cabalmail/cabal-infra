@@ -47,6 +47,8 @@ data class Envelope(
     /** Angle-bracketed ids, capped server-side to the newest 20. */
     val references: List<String> = emptyList(),
     @SerialName("auth_results") val authResults: AuthResults? = null,
+    /** The TLS session of the hop into smtp-in; null = no badge, not a pass. */
+    @SerialName("inbound_tls") val inboundTls: InboundTls? = null,
     /** Source folder; set on search results only. */
     val folder: String? = null,
 ) {

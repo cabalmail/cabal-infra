@@ -3,7 +3,9 @@ import CabalmailKit
 
 /// Compact authentication line for the message-detail header: one chip per
 /// method (SPF / DKIM / DMARC) colored by verdict, plus a short warning
-/// sentence when the message failed authentication. Rendered in all three
+/// sentence when the message failed authentication. A transport-encryption
+/// chip (`InboundTlsChip`) joins the row when the message arrived unencrypted
+/// or weakly encrypted. Rendered in all three
 /// `AuthVerificationState`s — "Not verified" shows muted so absent data is
 /// honest without being alarming, and never dresses up as a pass.
 ///
@@ -15,6 +17,8 @@ struct AuthResultsLine: View {
     /// warning sentence would wrap to several lines there, so the header
     /// draws `AuthWarningLabel` at full width under both columns instead.
     var showsWarning = true
+    /// The message's inbound TLS session; a chip appears only for a warning.
+    var inboundTls: InboundTls?
 
     var body: some View {
         if let results, !results.isEmpty {
@@ -23,16 +27,27 @@ struct AuthResultsLine: View {
                     chip(method: "SPF", token: results.spf)
                     chip(method: "DKIM", token: results.dkim)
                     chip(method: "DMARC", token: results.dmarc)
+                    tlsChip
                 }
                 if showsWarning {
                     AuthWarningLabel(results: results)
                 }
             }
         } else {
-            Text("Not verified")
-                .appFont(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Sender authentication: not verified")
+            HStack(spacing: 6) {
+                Text("Not verified")
+                    .appFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Sender authentication: not verified")
+                tlsChip
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var tlsChip: some View {
+        if let warning = inboundTls?.warning {
+            InboundTlsChip(warning: warning)
         }
     }
 

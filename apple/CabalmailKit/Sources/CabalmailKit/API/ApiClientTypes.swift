@@ -81,6 +81,10 @@ public struct ApiEnvelope: Sendable, Codable, Hashable {
     /// and internally-routed mail all decode to nil, which renders as
     /// "not verified", never as pass.
     public let authResults: AuthResults?
+    /// The TLS session of the hop into smtp-in, read server-side from the
+    /// `Received` chain. Optional for the same reasons as `authResults`;
+    /// nil renders as no badge, which is not a pass.
+    public let inboundTls: InboundTls?
 
     private enum CodingKeys: String, CodingKey {
         case id, date, subject, from, to, cc, bcc, flags, priority, references
@@ -88,6 +92,7 @@ public struct ApiEnvelope: Sendable, Codable, Hashable {
         case messageId = "message_id"
         case inReplyTo = "in_reply_to"
         case authResults = "auth_results"
+        case inboundTls = "inbound_tls"
     }
 
     public init(
@@ -104,7 +109,8 @@ public struct ApiEnvelope: Sendable, Codable, Hashable {
         messageId: [String]? = nil,
         inReplyTo: [String]? = nil,
         references: [String]? = nil,
-        authResults: AuthResults? = nil
+        authResults: AuthResults? = nil,
+        inboundTls: InboundTls? = nil
     ) {
         self.id = id
         self.date = date
@@ -120,6 +126,7 @@ public struct ApiEnvelope: Sendable, Codable, Hashable {
         self.inReplyTo = inReplyTo
         self.references = references
         self.authResults = authResults
+        self.inboundTls = inboundTls
     }
 }
 
@@ -342,6 +349,8 @@ public struct ApiSearchEnvelope: Sendable, Hashable, Codable {
     /// Auth verdicts; same shape and optionality as `ApiEnvelope` — the
     /// search Lambda builds rows with the same `envelope_dict()`.
     public let authResults: AuthResults?
+    /// Same shape and optionality as `ApiEnvelope.inboundTls`.
+    public let inboundTls: InboundTls?
 
     private enum CodingKeys: String, CodingKey {
         case id, date, subject, from, to, cc, bcc, flags, priority, folder, references
@@ -349,6 +358,7 @@ public struct ApiSearchEnvelope: Sendable, Hashable, Codable {
         case messageId = "message_id"
         case inReplyTo = "in_reply_to"
         case authResults = "auth_results"
+        case inboundTls = "inbound_tls"
     }
 
     public init(
@@ -366,7 +376,8 @@ public struct ApiSearchEnvelope: Sendable, Hashable, Codable {
         messageId: [String]? = nil,
         inReplyTo: [String]? = nil,
         references: [String]? = nil,
-        authResults: AuthResults? = nil
+        authResults: AuthResults? = nil,
+        inboundTls: InboundTls? = nil
     ) {
         self.id = id
         self.date = date
@@ -383,6 +394,7 @@ public struct ApiSearchEnvelope: Sendable, Hashable, Codable {
         self.inReplyTo = inReplyTo
         self.references = references
         self.authResults = authResults
+        self.inboundTls = inboundTls
     }
 }
 

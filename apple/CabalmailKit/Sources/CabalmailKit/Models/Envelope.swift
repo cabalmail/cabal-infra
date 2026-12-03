@@ -80,6 +80,12 @@ public struct Envelope: Sendable, Codable, Hashable, Identifiable {
     /// render as "not verified", never as pass (see `AuthResults`).
     public let authResults: AuthResults?
 
+    /// The TLS session of the message's hop into smtp-in. Nil for mail that
+    /// did not arrive from the internet and for envelopes cached before the
+    /// field existed; the reader badges only plaintext and weak sessions
+    /// (see `InboundTls`).
+    public let inboundTls: InboundTls?
+
     /// The folder this envelope was listed from, when the producer stamped
     /// one: every search row carries its own (`SearchedEnvelope`), and the
     /// message list stamps its folder onto every row it loads, so a row
@@ -148,6 +154,7 @@ public struct Envelope: Sendable, Codable, Hashable, Identifiable {
         hasAttachments: Bool = false,
         isImportant: Bool = false,
         authResults: AuthResults? = nil,
+        inboundTls: InboundTls? = nil,
         folder: String? = nil
     ) {
         self.uid = uid
@@ -168,6 +175,7 @@ public struct Envelope: Sendable, Codable, Hashable, Identifiable {
         self.hasAttachments = hasAttachments
         self.isImportant = isImportant
         self.authResults = authResults
+        self.inboundTls = inboundTls
         self.folder = folder
     }
 
@@ -177,7 +185,7 @@ public struct Envelope: Sendable, Codable, Hashable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case uid, messageId, date, subject, from, sender, replyTo, to, cc, bcc
         case inReplyTo, references, flags, internalDate, size, hasAttachments
-        case isImportant, authResults
+        case isImportant, authResults, inboundTls
     }
 
     public init(from decoder: Decoder) throws {
@@ -209,6 +217,8 @@ public struct Envelope: Sendable, Codable, Hashable, Identifiable {
         // Nil (not-verified) for cache snapshots predating the field —
         // absent auth data must never decode into anything pass-shaped.
         self.authResults = try container.decodeIfPresent(AuthResults.self, forKey: .authResults)
+        // Nil (no badge) for cache snapshots predating the field.
+        self.inboundTls = try container.decodeIfPresent(InboundTls.self, forKey: .inboundTls)
         self.folder = nil
     }
 }
@@ -235,6 +245,7 @@ extension Envelope {
             hasAttachments: hasAttachments,
             isImportant: isImportant,
             authResults: authResults,
+            inboundTls: inboundTls,
             folder: folder
         )
     }
@@ -269,6 +280,7 @@ extension Envelope {
             hasAttachments: hasAttachments,
             isImportant: isImportant,
             authResults: authResults,
+            inboundTls: inboundTls,
             folder: folder
         )
     }
