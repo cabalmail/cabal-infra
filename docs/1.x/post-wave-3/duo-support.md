@@ -458,6 +458,7 @@ Asked now, before the pass:
 
 *First pass: layouts and the fold rules.*
 - Columns (#1666): the stored width flat, the grip, a double tap and Reset to Fold, the pin in book, the unfold animation, a drag across the crease.
+- The floating folder panel flat, in book and in laptop: its width, and whether its bars stay out of a side strip of their own (the first device finding, 2026-12-04; #2678).
 - Crease margins in book (#2253): list-bar items, confirmation prompts as alerts, message text 44 pt off the crease.
 - Swipes with the strip on the left: leading swipes and the edge Back swipe, full swipes near the fold, trailing swipe buttons in book; AutoFill across a fold.
 - Open portrait as the overlay (#1686, #2281), also after a trip to the background and a turn (#2525 saw an empty reader after one on iPad).
