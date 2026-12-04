@@ -1,8 +1,5 @@
 import SwiftUI
 import CabalmailKit
-#if canImport(AppKit)
-import AppKit
-#endif
 
 /// One main window's compose surface: where the app's compose requests for
 /// this window are shown, from a host that is always in the visible

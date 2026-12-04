@@ -46,12 +46,12 @@ extension MessageDetailView {
         }
     }
 
-    #if os(iOS)
     /// Overflow-menu rows standing in for the flag control where the compact
     /// navigation bar leaves it off (`ReaderToolbarLayout.topBarDemotedToOverflow`):
     /// the plain toggle, then the palette's flags as a submenu in place of
     /// the control's touch-and-hold menu. Shown only while the bar lacks the
-    /// control, so the accessibility identifier stays unique.
+    /// control, so the accessibility identifier stays unique. Compiled
+    /// everywhere; only iOS's compact bar asks for it.
     @ViewBuilder
     var flagMenuItems: some View {
         if let model {
@@ -71,7 +71,6 @@ extension MessageDetailView {
             }
         }
     }
-    #endif
 
     /// The face of the control: what a press does to the default flag.
     private func flagToolbarLabel(model: MessageDetailViewModel) -> some View {

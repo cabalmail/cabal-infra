@@ -1,4 +1,3 @@
-#if os(macOS)
 import SwiftUI
 
 /// Disabled stand-ins for `MessageDetailView`'s eleven top-toolbar buttons,
@@ -78,10 +77,7 @@ struct EmptyDetailToolbar: ToolbarContent {
 /// One disabled stand-in for a reader toolbar slot, drawn as the kind of
 /// control that will replace it — used by both stand-in sets
 /// (`EmptyDetailToolbar` here, `EmptyFeedDetailToolbar` for the feed
-/// reader), and living inside this file's `#if os(macOS)` rather than
-/// beside `ReaderToolbarControlShape` because the shared app layer's
-/// platform-conditional ratchet may not grow a row
-/// (`scripts/check-platform-conditionals.py`).
+/// reader).
 ///
 /// The menu shapes carry inert rows rather than no rows at all: AppKit
 /// draws a `Menu` with an empty content block as a plain button, which is
@@ -122,4 +118,3 @@ struct ToolbarStandIn: View {
         }
     }
 }
-#endif

@@ -135,14 +135,12 @@ struct SessionHooks {
                 // the row's `last_seen_at`.
                 PushRegistrar.shared.sessionDidStart(appState: appState, client: client)
                 #endif
-                #if os(iOS)
                 // Hand the session to the App Intents bridge, whose intents
                 // borrow its client, and re-donate the folder-parameterized
                 // App Shortcut phrases now that the folder list is reachable.
-                // Both live in the app target; see `AppIntentsSessionHooks`.
+                // Both live in the iOS app target; see `AppIntentsSessionHooks`.
                 // An Open Folder from a cold launch waits in `DeepLinkRouter`.
                 AppIntentsSessionHooks.sessionDidStart(appState)
-                #endif
             },
             sessionWillEnd: {
                 #if os(iOS) || os(macOS)
@@ -151,9 +149,7 @@ struct SessionHooks {
                 // `authService.signOut()` wipes the tokens after this.
                 await PushRegistrar.shared.sessionWillEnd()
                 #endif
-                #if os(iOS)
                 AppIntentsSessionHooks.sessionWillEnd()
-                #endif
             },
             sessionDidEnd: {
                 // Tell the watch to drop its copy of the credentials too.
@@ -176,12 +172,12 @@ struct SessionHooks {
     }
 }
 
-#if os(iOS)
 /// The calls a session's start and end make into the App Intents. Those live
 /// in the iOS app target, not in this module, because Siri and Shortcuts read
 /// intent metadata from the app's own binary, so this module cannot name
 /// them. `CabalmailApp` installs both at launch, before any session can
-/// start; until then they do nothing.
+/// start; until then they do nothing, which is all they ever do in the Mac
+/// and visionOS apps, whose targets install nothing here.
 @MainActor
 public enum AppIntentsSessionHooks {
     /// Hands the new session to the App Intents bridge, and re-donates the
@@ -191,4 +187,3 @@ public enum AppIntentsSessionHooks {
     /// Detaches the App Intents bridge from the ending session.
     public static var sessionWillEnd: () -> Void = {}
 }
-#endif
