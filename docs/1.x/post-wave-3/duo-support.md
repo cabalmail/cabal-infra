@@ -440,7 +440,7 @@ The order:
 4. After the pass, one batch: Decisions 10 and 11 (Decision 11 with its erratum's choice) and ipad-layout-and-keyboard.md's PR A decision 2. Then R3: the pass's fixes and Decisions 10 and 11's builds, held for the device by Decision 7.
 
 Asked now, before the pass:
-- Whether platform-conditionals.md's FU-1 starts beside the pass. It needs no device, Session 3 waits for it, and sqlite-mail-store.md's PRs 3.2 to 3.5 wait for Session 3. **Recommended:** yes.
+- Whether platform-conditionals.md's FU-1 starts beside the pass. It needs no device, Session 3 waits for it, and sqlite-mail-store.md's PRs 3.2 to 3.5 wait for Session 3. **Recommended:** yes. **Answered 2026-12-04: yes, on the Mini**, in its own thread.
 - How Decision 7 holds Promote (its erratum).
 - A development install on the Duo, for G2, 3.3 C and Session 3's 15-minute check.
 - Which account has 700 or more messages for rows 300 and 700 (item 1's erratum).
@@ -617,7 +617,7 @@ What the Studio pass and the device checklist take from the Wave 2 and 3 scope d
 
 > **Erratum (2026-10-25):** The maintainer's Duo arrives in December 2026 at the earliest; it is back-ordered.
 
-> **Erratum (2026-12-04):** The maintainer's Duo arrived on 2026-12-04. Duo simulators are on the Studio, the Mini and a MacBook; record a Mac's Xcode and runtimes before its first run.
+> **Erratum (2026-12-04):** The maintainer's Duo arrived on 2026-12-04. Duo simulators are on the Studio, the Mini and a MacBook; record a Mac's Xcode and runtimes before its first run. The Studio is unavailable until further notice (2026-12-04), so simulator work and FU-1 run on the Mini.
 
 ## Risks and checks
 
