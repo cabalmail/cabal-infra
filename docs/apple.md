@@ -972,9 +972,9 @@ color tokens, placement transform, per-platform do-not list).
 ```
 apple/Cabalmail/AppIcon.icon/           (iOS / iPadOS — Liquid Glass)
 apple/CabalmailMac/AppIcon.icon/        (macOS — Liquid Glass)
-  icon.json                Default = forest glyph on cream, Dark = parchment
-                           glyph on ink; one ink-glyph template recolored per
-                           appearance, on a specialized background gradient.
+  icon.json                Default = forest glyph on cream, Dark = mint
+                           glyph on the system's dark background; one
+                           ink-glyph template recolored per appearance.
   Assets/Mark.svg          the glyph template.
 apple/Cabalmail/Assets.xcassets/AppIconVision.solidimagestack/
   Back / Middle / Front layers  (1024×1024; opaque cream plate, forest
@@ -994,7 +994,7 @@ on iOS), so the macOS-15 / iOS-18 deployment floors keep a valid icon while
 26+ gets the Liquid Glass rendering with Default/Dark (and system-synthesized
 Tinted/Clear). Layer-level `fill-specializations` are ignored by the
 renderer, so the bespoke dark glyph is expressed as two overlaid glyph
-layers (forest on top, hidden in Dark; parchment beneath) rather than one
+layers (forest on top, hidden in Dark; mint beneath) rather than one
 recolored layer.
 
 All icons pass `xcrun actool` cleanly, and the three build destinations
