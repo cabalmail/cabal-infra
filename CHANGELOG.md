@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.74.0] - 2026-12-04
+
+### Changed
+- Apple: **Dark app icon in mint.** In the Dark appearance the app icon's
+  mark is now mint, the brand green's dark-mode tint, in place of
+  parchment. The dark green background the icon declared never rendered
+  (a dark `fill-specializations` entry is ignored beside a top-level
+  `fill`), so it is removed and the system's own dark background, which
+  is what has been showing all along, is now the stated design.
+
 ## [1.73.0] - 2026-12-03
 
 ### Added
