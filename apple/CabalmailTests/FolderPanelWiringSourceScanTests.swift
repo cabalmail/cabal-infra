@@ -29,24 +29,36 @@ final class FolderPanelWiringSourceScanTests: XCTestCase {
 
     func testTheStackKeepsItsBarsHorizontal() throws {
         let code = Self.code(in: try Self.source(at: Self.stackPath))
-        let stack = try XCTUnwrap(code.range(of: "NavigationStack {"), "\(Self.stackPath): no NavigationStack")
-        let held = try XCTUnwrap(
-            code.range(of: ".barsStayHorizontal()", range: stack.upperBound..<code.endIndex),
-            "the stack's root has to keep its bars horizontal: a stack takes the setting from its top-most view"
+        XCTAssertTrue(
+            Self.rootKeepsBarsHorizontal(code),
+            "the setting goes on the stack's root, inside the stack: a stack takes it from its top-most view"
         )
-        XCTAssertLessThan(stack.lowerBound, held.lowerBound)
+    }
+
+    /// The setting has to sit on the root inside the stack's braces. On the
+    /// stack itself the stack doesn't read it, and nothing but the Duo leg
+    /// would notice.
+    func testTheStackDetectorWantsTheSettingInsideTheStack() {
+        XCTAssertTrue(Self.rootKeepsBarsHorizontal("NavigationStack {\n    root()\n        .barsStayHorizontal()\n}"))
+        XCTAssertFalse(Self.rootKeepsBarsHorizontal("NavigationStack { root() }.barsStayHorizontal()"))
+        XCTAssertFalse(Self.rootKeepsBarsHorizontal("NavigationStack {\n    root()\n}\n.barsStayHorizontal()"))
+        XCTAssertFalse(Self.rootKeepsBarsHorizontal("NavigationStack {\n    root()\n}"))
+    }
+
+    /// Closed, the panel slides by the rule that clears a side strip on the
+    /// leading side (`FolderPanelWidth.closedOffset`), not by its own width.
+    func testTheClosedPanelSlidesByTheRule() throws {
+        let block = Self.code(in: try Self.folderPanelBlock())
+        XCTAssertTrue(block.contains(".offset(x: folderPanelOffset)"), "the panel's offset is folderPanelOffset")
+        let body = try Self.propertyBody("private var folderPanelOffset: CGFloat {")
+        XCTAssertTrue(
+            body.contains("FolderPanelWidth.closedOffset(split: splitFrame, width: folderPanelWidth)"),
+            "closed, the panel slides by FolderPanelWidth.closedOffset, from the split's frame"
+        )
     }
 
     func testThePanelsWidthReadsTheDivisionNotTheFold() throws {
-        let code = Self.code(in: try Self.source(at: Self.shellPath))
-        let start = try XCTUnwrap(
-            code.range(of: "private var folderPanelWidth: CGFloat {"),
-            "\(Self.shellPath): the panel's width is not where this expects it"
-        )
-        let end = try XCTUnwrap(
-            code.range(of: "\n    }\n", range: start.upperBound..<code.endIndex), "\(Self.shellPath): no end"
-        )
-        let body = String(code[start.upperBound..<end.lowerBound])
+        let body = try Self.propertyBody("private var folderPanelWidth: CGFloat {")
         XCTAssertTrue(
             body.contains("FolderPanelWidth.width(split: splitFrame, division: foldDivision)"),
             "the panel's width comes from FolderPanelWidth, with the split's frame and the window's division"
@@ -78,6 +90,25 @@ final class FolderPanelWiringSourceScanTests: XCTestCase {
     }
 
     // MARK: - Corpus
+
+    /// Whether the stack's root, inside its braces, carries the setting:
+    /// code with comments stripped, compared without whitespace.
+    private static func rootKeepsBarsHorizontal(_ code: String) -> Bool {
+        code.filter { !$0.isWhitespace }.contains("NavigationStack{root().barsStayHorizontal()}")
+    }
+
+    /// The body of a property of `SplitShell`, comments stripped, from its
+    /// declaration to the first closing brace at its own indent.
+    private static func propertyBody(_ declaration: String) throws -> String {
+        let code = code(in: try source(at: shellPath))
+        let start = try XCTUnwrap(
+            code.range(of: declaration), "\(shellPath): `\(declaration)` is not where this expects it"
+        )
+        let end = try XCTUnwrap(
+            code.range(of: "\n    }\n", range: start.upperBound..<code.endIndex), "\(shellPath): no end"
+        )
+        return String(code[start.upperBound..<end.lowerBound])
+    }
 
     /// `folderPanelOverlay`'s body, through the end of its extension.
     private static func folderPanelBlock() throws -> String {

@@ -7,3 +7,5 @@
   running top to bottom the panel takes the leading page, out to 44 pt
   from the crease (421.5 pt on the Duo), the same lying flat as folded.
   iPad, and the Duo upright or in laptop pose, keep the 320 pt panel.
+  Closed, the panel now slides clear of a side strip on the leading
+  side, where its last 34 pt had stayed inside the window.

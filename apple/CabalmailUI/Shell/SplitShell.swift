@@ -379,6 +379,12 @@ extension SplitShell {
         FolderPanelWidth.width(split: splitFrame, division: foldDivision)
     }
 
+    /// In place while open; closed, slid off the window's leading edge,
+    /// past a side strip there (`FolderPanelWidth.closedOffset`).
+    private var folderPanelOffset: CGFloat {
+        folderPanelPresented ? 0 : FolderPanelWidth.closedOffset(split: splitFrame, width: folderPanelWidth)
+    }
+
     @ViewBuilder
     var folderPanelOverlay: some View {
         ZStack(alignment: .leading) {
@@ -427,7 +433,7 @@ extension SplitShell {
                 // panel rather than across the upright half.
                 .padding(.top, laptopPanelTop)
                 .padding(.leading, FolderPanelWidth.margin)
-                .offset(x: folderPanelPresented ? 0 : -(folderPanelWidth + 60))
+                .offset(x: folderPanelOffset)
                 .accessibilityHidden(!folderPanelPresented)
         }
         .animation(folderPanelAnimation, value: folderPanelPresented)

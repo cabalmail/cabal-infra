@@ -17,6 +17,15 @@ import CoreGraphics
 /// never the fold, so the panel is as wide lying flat as in book pose, and
 /// folding or unfolding leaves an open panel where it is.
 ///
+/// "Top to bottom through the split" means the band spans the split's
+/// height as well as its line falling between the split's edges. After the
+/// Duo turns from wide to tall, `\.foldDivision` holds the wide window's
+/// band until the turned division settles (`FoldSettler`, 50 ms at least)
+/// while the split is already the tall one, which outgrows that band; the
+/// panel keeps `standard` there rather than staying wide for that moment.
+/// Turned back, it widens once the new division settles, as the list
+/// column follows the crease once it settles.
+///
 /// Everywhere else the panel keeps `standard`, the width of the split view's
 /// own sidebar column it stands in for: every iPad window, the Duo open
 /// upright and in laptop pose (their division runs side to side), a split
@@ -32,6 +41,13 @@ enum FolderPanelWidth {
     /// and below it. The panel pads by this, so the edge the rule reckons
     /// from is the one drawn.
     static let margin: CGFloat = 10
+    /// How far past the window's leading edge the closed panel's trailing
+    /// edge goes, so its shadow (18 pt, 4 pt to the trailing side) is off
+    /// screen too.
+    static let closedClearance: CGFloat = 50
+    /// Frames read back within a point of each other, so a band the same
+    /// height as the split may measure a fraction short of it.
+    private static let measureTolerance: CGFloat = 1
 
     /// - Parameters:
     ///   - split: the split view's frame in the window; `.zero` until it is
@@ -41,8 +57,30 @@ enum FolderPanelWidth {
     static func width(split: CGRect, division: CGRect?) -> CGFloat {
         guard split.width > 0,
               case .vertical(let band) = FoldState(region: division),
-              split.minX < band.midX, band.midX < split.maxX,
+              runsTopToBottom(band, through: split),
               let keepOut = CreaseClearance.keepOut(.vertical(crease: band)) else { return standard }
         return max(standard, keepOut.lowerBound - split.minX - margin)
+    }
+
+    /// The closed panel's offset along x: far enough toward the leading edge
+    /// that the panel's trailing edge ends `closedClearance` before the
+    /// window's, wherever the split starts. The panel hangs from the split,
+    /// so with the side strip on the leading side (the split at x 84) a
+    /// slide of only the panel's own width and margins left its last 34 pt
+    /// inside the window, at x 0 to 34, where the strip is.
+    ///
+    /// - Parameters:
+    ///   - split: the split view's frame in the window; `.zero` until it is
+    ///     measured, which gives the slide the split at the window's edge
+    ///     needs.
+    ///   - width: the panel's width (`width(split:division:)`).
+    static func closedOffset(split: CGRect, width: CGFloat) -> CGFloat {
+        -(max(split.minX, 0) + margin + width + closedClearance)
+    }
+
+    private static func runsTopToBottom(_ band: CGRect, through split: CGRect) -> Bool {
+        split.minX < band.midX && band.midX < split.maxX
+            && band.minY <= split.minY + measureTolerance
+            && band.maxY >= split.maxY - measureTolerance
     }
 }

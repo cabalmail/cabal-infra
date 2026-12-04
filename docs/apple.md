@@ -1386,9 +1386,15 @@ where it is, and it ends where the keep-out starts, so in book pose
 nothing in it comes within 44 pt of the crease. It is never narrower
 than 320 pt, the width it keeps everywhere else: every iPad window, and
 the Duo open upright and in laptop pose, where the division runs side to
-side. The panel is a navigation stack of its own (`FolderPanelStack`),
-and its bars stay horizontal (see the side strip, below), so its content
-takes the whole width.
+side. The band has to span the split's height: just after the Duo turns
+from wide to tall, `\.foldDivision` still holds the wide window's band
+while the split is already the tall one, and the panel keeps 320 pt then
+rather than staying wide until the turned division settles. Closed, the
+panel slides off the window's leading edge, not just the split's
+(`FolderPanelWidth.closedOffset`), so with the side strip on the leading
+side none of it is left over the strip. The panel is a navigation stack
+of its own (`FolderPanelStack`), and its bars stay horizontal (see the
+side strip, below), so its content takes the whole width.
 
 **Laptop pose: `Shell/Columns/LaptopPanel.swift`.** With a horizontal
 fold across a tall window, in Mail and Feeds alike, the split hides the

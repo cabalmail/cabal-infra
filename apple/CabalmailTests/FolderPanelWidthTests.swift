@@ -8,7 +8,8 @@ import XCTest
 /// out 867 pt wide with the 84 pt side strip outside it, and the division
 /// band runs from x 455.5 to 495.5, inactive flat and active in book pose,
 /// so the crease's keep-out starts at 431.5. Laptop and open portrait are
-/// 669 by 951, the split 669 wide.
+/// 669 by 951, the split 669 wide. Also where the closed panel slides to
+/// (`FolderPanelWidth.closedOffset`).
 final class FolderPanelWidthTests: XCTestCase {
     private let duoSplit = CGRect(x: 0, y: 0, width: 867, height: 635)
     private let band = CGRect(x: 455.5, y: 0, width: 40, height: 669)
@@ -77,6 +78,24 @@ final class FolderPanelWidthTests: XCTestCase {
         }
     }
 
+    /// Turned from wide to tall, the division holds the wide window's band
+    /// for a moment while the split is already the tall one, which the band
+    /// doesn't span: the panel takes the standard width then, rather than
+    /// staying wide in a tall window until the turned division settles.
+    func testABandLeftFromTheWideWindowDoesNotWidenATallOne() {
+        XCTAssertEqual(width(tallSplit, band), FolderPanelWidth.standard)
+    }
+
+    /// A band shorter than the split is not a division running through it;
+    /// one read back a fraction short of the split's height still is.
+    func testTheBandHasToSpanTheSplit() {
+        let short = CGRect(x: 455.5, y: 0, width: 40, height: 600)
+        let lowered = CGRect(x: 455.5, y: 40, width: 40, height: 629)
+        XCTAssertEqual(width(duoSplit, short), FolderPanelWidth.standard)
+        XCTAssertEqual(width(duoSplit, lowered), FolderPanelWidth.standard)
+        XCTAssertEqual(width(CGRect(x: 0, y: 0, width: 867, height: 669.5), band), 421.5)
+    }
+
     func testUnmeasuredThePanelKeepsTheStandardWidth() {
         XCTAssertEqual(width(.zero, band), FolderPanelWidth.standard)
     }
@@ -99,6 +118,32 @@ final class FolderPanelWidthTests: XCTestCase {
     func testAnyCreaseKeepsTheSameDistance() {
         let split = CGRect(x: 0, y: 0, width: 1300, height: 900)
         XCTAssertEqual(width(split, CGRect(x: 600, y: 0, width: 40, height: 900)), 566)
+    }
+
+    // MARK: - Closed
+
+    /// Closed, the panel's trailing edge ends `closedClearance` before the
+    /// window's leading edge wherever the split starts, the side strip on
+    /// the leading side included, at either width.
+    func testTheClosedPanelLeavesTheWindowWhereverTheSplitStarts() {
+        for minX in [CGFloat(0), 42, 84] {
+            let split = CGRect(x: minX, y: 0, width: 867, height: 635)
+            for panelWidth in [FolderPanelWidth.standard, width(split, band)] {
+                let offset = FolderPanelWidth.closedOffset(split: split, width: panelWidth)
+                let trailingEdge = split.minX + FolderPanelWidth.margin + panelWidth + offset
+                XCTAssertEqual(trailingEdge, -FolderPanelWidth.closedClearance, accuracy: 0.001, "\(split)")
+            }
+        }
+    }
+
+    /// With the split at the window's edge, as in every iPad window and on
+    /// the Duo with the strip on the trailing side, and before the split is
+    /// measured, the slide is the one the panel always had.
+    func testAtTheWindowsEdgeTheSlideIsUnchanged() {
+        let iPad = CGRect(x: 0, y: 0, width: 1194, height: 800)
+        XCTAssertEqual(FolderPanelWidth.closedOffset(split: iPad, width: 320), -380)
+        XCTAssertEqual(FolderPanelWidth.closedOffset(split: .zero, width: 320), -380)
+        XCTAssertEqual(FolderPanelWidth.closedOffset(split: duoSplit, width: 421.5), -481.5)
     }
 
     /// Across splits and creases: never under the standard, and wherever the
