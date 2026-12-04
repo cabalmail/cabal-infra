@@ -1,6 +1,5 @@
 import SwiftUI
 
-#if os(macOS)
 /// Disabled stand-ins for the feed reader's toolbar buttons, shown while a
 /// feed scope is selected but no item is open: the wide bar an item opened
 /// in this scope will draw (`FeedReaderToolbarLayout.standIns`), in its
@@ -45,4 +44,3 @@ struct EmptyFeedDetailToolbar: ToolbarContent {
         .accessibilityIdentifier("feed.reader.empty.\(action.rawValue)")
     }
 }
-#endif

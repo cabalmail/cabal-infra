@@ -10,7 +10,6 @@ import CabalmailKit
 // reason.
 
 extension MessageDetailView {
-    #if os(macOS)
     // The macOS top toolbar's two halves (referenced from `toolbarContent`):
     // individual `ToolbarItem`s, deliberately not a `ToolbarItemGroup` —
     // AppKit evicts a group as one unit, which would demote a whole run of
@@ -41,7 +40,6 @@ extension MessageDetailView {
         ToolbarItem { toolbarButton(for: actions[9]) }
         ToolbarItem { toolbarButton(for: actions[10]) }
     }
-    #endif
 
     /// Move the open message to a chosen folder. Cmd+Shift+M rides
     /// `readerChordHosts`.
