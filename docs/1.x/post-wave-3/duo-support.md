@@ -442,8 +442,8 @@ The order:
 Asked now, before the pass:
 - Whether platform-conditionals.md's FU-1 starts beside the pass. It needs no device, Session 3 waits for it, and sqlite-mail-store.md's PRs 3.2 to 3.5 wait for Session 3. **Recommended:** yes. **Answered 2026-12-04: yes, on the Mini**, in its own thread.
 - How Decision 7 holds Promote (its erratum).
-- A development install on the Duo, for G2, 3.3 C and Session 3's 15-minute check.
-- Which account has 700 or more messages for rows 300 and 700 (item 1's erratum).
+- A development install on the Duo, for G2, 3.3 C and Session 3's 15-minute check. **Answered 2026-12-04: yes.**
+- Which account has 700 or more messages for rows 300 and 700 (item 1's erratum). **Answered 2026-12-04: the maintainer's own account has such a folder**, so rows 300 and 700 run on the device without `SoakBig`.
 - How the MacBook's sessions moved the hinge headless (the erratum under "Why"), to record in `docs/apple.md`.
 
 **The device checklist.** "Laptop rule": nothing Cabalmail draws is tapped above the fold, except links in a message. "Book rule": nothing is tapped within 44 pt of the crease (431.5 to 519.5 pt across the 951 pt window, until day one measures it). A row marked *expected to fail* checks a known gap and records it.
