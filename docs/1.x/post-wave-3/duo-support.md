@@ -13,15 +13,17 @@
 
 > **Erratum (2026-10-25):** The maintainer does not have a Duo yet: it is back-ordered until December 2026. Session 1 runs until it arrives, every release before then promotes on simulator evidence (Decision 7's default), and the Duo problems under **Priority** reach the maintainer only once the device is in hand. Session 2 starts then, not about 2026-10-23. The work order is unchanged.
 
+> **Erratum (2026-12-04):** The maintainer's Duo arrived on 2026-12-04, set up by transfer from the maintainer's previous iPhone. Session 2's device pass starts now, on the current TestFlight build (1.74.0). Session 2's builds did not wait for it: they went ahead on the simulator and shipped in 1.41.0 and 1.42.0, so the pass checks them too. Decision 7's hold applies from today. "Session 2 after the hold", at the end of Session 2, gives the order, the refreshed device checklist and the questions. Two lines above have moved. **Depends on:** mail-navigation-refactors.md's PRs 1 and 2 merged (#2529, #2535, 1.58.0); ipad-layout-and-keyboard.md's PR A has mostly landed and its PR B is done; live-verification.md's `SoakBig` folder was seeded on 2026-11-29 (#2623); feed-bulk-actions.md's PR D has not started, and that plan now waits for the Duo round while Decision 11 waits for its PR D (Decision 11's erratum); platform-conditionals.md's FU-1 merged the same day (#2680, at the maintainer's word), and two of its blocks, in `FeedItemDetailView.swift`, moved to FU-12, which Session 3 carries. **Unblocks:** sqlite-mail-store.md's PRs 3.2 to 3.5 now wait for this plan's Session 3 itself, not only for device evidence (that plan's gate G2 note and its order "PR 3.1 now. The rest wait.", both 2026-12-01), so Session 3 is on that plan's critical path; flags-and-cross-media.md's B5.1 shipped as Mac-only feed selection (#2539) and no longer waits on Decision 9.
+
 ## Progress
 
 This table and the **Status:** line under each work item are updated in the same PR as the work, so the next session reads where things stand instead of reconstructing it.
 
-Re-checked against `stage` at `5a4fa701c` (release 1.45.0) and GitHub on 2026-11-09. A row or Status line that still carries an earlier date was checked and did not change.
+Re-checked against `stage` at `9749687` (release 1.74.0) and GitHub on 2026-12-04, the day the maintainer's device arrived. A row or Status line that still carries an earlier date was checked and did not change.
 
 | Work item | Status |
 |---|---|
-| Decisions 1 to 9 (start of Session 1); 10 and 11 (Session 2) | 1 to 9 answered 2026-10-26 (6 to 8 on their defaults; 9: a trimmed spike in Session 1, which answered yes, and the merge taken as Session 3 on 2026-10-27) |
+| Decisions 1 to 9 (start of Session 1); 10 and 11 (Session 2) | 1 to 9 answered 2026-10-26 (6 to 8 on their defaults; 9: a trimmed spike in Session 1, which answered yes, and the merge taken as Session 3 on 2026-10-27); 10 and 11 not yet asked (2026-12-04), since they follow the device pass |
 | Session 1, PR 1: CI probe, then the leg | Merged (2026-10-26), #2235: no probe was needed; the advisory leg passed on its first stage push, and is required where it runs since #2284 (2026-10-30) |
 | Session 1, PR 2: fold adapter | Merged (2026-10-26), #2237 |
 | Session 1: the Decision 9 spike (trimmed) | Done (2026-10-26): yes, with the evidence under Decision 9 |
@@ -36,8 +38,8 @@ Re-checked against `stage` at `5a4fa701c` (release 1.45.0) and GitHub on 2026-11
 | Session 1, PR 10: compact row drag (#1681; R2) | Merged (2026-10-29), #2269 |
 | Session 1, PR 12: drops into compose (R2) | Merged (2026-10-29), #2272; drops onto the body merged (2026-10-29), #2273; inline images merged (2026-10-29): server #2274, Apple #2276 |
 | Session 1: the Studio simulator pass | Run once (2026-10-28), after PRs 3 to 9: six findings (#2257 to #2262; #2257 fixed by #2266 and closed, #2259 and #2262 fixed by #2265 (2026-10-29) though both issues are still open, #2261 closed as not planned) and a comment on #1692; the device checklist is #2263. The laptop prototype and Risk 6's comparison ran on the Mini (2026-10-29): the message's web view survives laptop pose without a rebuild or reload, and nothing moved on an ordinary iPhone |
-| Session 2: with the device | The device pass began with the maintainer's device (2026-12-04). Before it arrived, its builds went ahead on the simulator at the maintainer's word (2026-10-29): the empty reader's unread count (#2279), sheets placed by window shape (#2280), open portrait as the overlay (#2281), the laptop layout's first part (#2282), the reader's bar in every tall window (#2283), the feed reader's bar in a tall window (#2285), Feeds in the laptop panel (#2286) and Addresses and Settings in the laptop panel (#2287) are merged, the Message menu (#2290, #2292, #2293, #2295, #2296) and compose in laptop pose (#2297) are merged. From the pass (2026-12-04): the folder panel's width is merged (#2678), and opening the folder panel with a swipe from the list's leading edge is open as #2682 (draft) |
-| Session 3: the one-tree merge (with Decision 9), or the reader-bar refactor alone | Not started (2026-10-27); the merge, by Decision 9's answer |
+| Session 2: with the device | The device arrived on 2026-12-04; the pass starts on the current TestFlight build, in the order under "Session 2 after the hold". Its builds went ahead on the simulator at the maintainer's word (2026-10-29) and all shipped in 1.41.0 and 1.42.0: the empty reader's unread count (#2279), sheets placed by window shape (#2280), open portrait as the overlay (#2281), the laptop layout's first part (#2282), the reader's bar in every tall window (#2283), the feed reader's bar in a tall window (#2285), Feeds in the laptop panel (#2286), Addresses and Settings in the laptop panel (#2287), the Message menu (#2290, #2292, #2293, #2295, #2296) and compose in laptop pose (#2297). #2524 (1.57.0) later fixed compose in laptop pose beside another app and the closed display's banner gap. From the pass (2026-12-04): the folder panel's width is merged (#2678), and opening the folder panel with a swipe from the list's leading edge is open as #2682 (draft) |
+| Session 3: the one-tree merge (with Decision 9), or the reader-bar refactor alone | Not started (2026-12-04); the merge, by Decision 9's answer, after Session 2. FU-1 merged on 2026-12-04 (#2680). sqlite-mail-store.md's PRs 3.2 to 3.5 wait for it |
 
 ## Words used here
 
@@ -75,6 +77,9 @@ Asked at the start of Session 1, in its scope doc:
 7. **Do Duo device checks hold Promote once you have the device?** Yes, for Duo PRs merged after it arrives **(recommended)**. No: Duo stays best-effort. Consequence of yes: an open Duo `needs-verification` issue also holds every other plan's changes on `stage` until you check it, so each session hands you its device checks in one batch. Default: yes from arrival; R1 promotes on simulator evidence.
 
    - **Answered 2026-10-26: the default, yes from the device's arrival.** Until then every release promotes on simulator evidence.
+
+   > **Erratum (2026-12-04):** Nothing enforces this hold yet. The release dashboard holds Promote only for an open issue with one of its lifecycle labels (`needs-verification`, `verify-blocked` and the rest) that a merged `stage` PR not yet on `main` claims to fix (`scripts/release-dashboard.py`, `LIFECYCLE_LABELS`). The device checklist, #2263, carries only `blocked`, and the Session 2 builds' device checks have no issues of their own. Session 2 asks the maintainer how to hold: by hand, from the checklist, or a `needs-verification` issue named by each Duo PR merged from now on, which the dashboard counts.
+
 8. **Compose as a sheet (#1680) in R1?** Your spec makes compose a sheet in every layout, with a window only on request, and gives iPad the same sheet 〔.47994〕〔.17848〕. That is not Duo-only: iPad Reply and New Message stop opening a window. In R1 **(recommended)**, because Reply on today's open Duo takes the whole display. Or its own release after R1. Consequence of R1: iPad and the Duo change together, and a compose regression on iPad traces to R1. Default: R1, as R1's last PR so it can be cut.
 
    - **Answered 2026-10-26: the default, in R1 as its last PR.**
@@ -93,10 +98,14 @@ Asked at the start of Session 1, in its scope doc:
      Bugs recorded for the merge, none fixed: on the first close after the app launches open, the reader shows with no Back button and no actions in the side strip (two tries of two; an edge swipe still goes back, and later closes are fine); Feeds in book pose put its feed sidebar and item list either side of the fold and squeezed the article to a 30 pt strip at the trailing edge, where Mail splits its list and reader at the fold; an iPad window at 714 pt, regular width with the list under its 360 pt floor, shows the reader full width with the list over it instead of tiling, and a resize passes through that state between 680 and 778 pt (perhaps the spec's overlay rule, but its threshold is unset); the iPad's pushed reader is built twice on an open; and Pro Max landscape with the hold lifted clips the reader's header at the compact height, with the floating tab bar over the last list rows. Limits: simulators only, driven by Device Hub's buttons rather than a hinge, and the bugs in question are timing races, so this yes is weaker than a no would have been, and the 15-minute check on the maintainer's Duo before the merge starts is still owed (no install path for it exists yet); the test mailbox has no message with remote content, so Load Images surviving is inferred from the model, and with the fix the web view, surviving; and no laptop pose, which swaps nothing in either design. Whether to take the merge as Session 3 (option (b)), and so whether PR 8 is dropped, is the maintainer's call.
    - **Answered 2026-10-27: (b), the merge, as Session 3.** Session 3 is the one-tree merge rather than the reader-bar refactor alone; it still follows Session 2 and platform-conditionals.md's FU-1, and it starts with the 15-minute check on the maintainer's Duo. PR 8 is dropped, since its carry across the shell swap is what the merge deletes. The working agreement against new hand-off rules across the swap now holds until the merge lands. Decision 10's default follows this answer: (a), the inspector removed on iOS once Addresses is a tab on both displays. Session 1's other PRs stay in R1 on today's shells; PR 3 keeps its width and fold rules out of `SplitShell` so the merge can carry them into the one tree's split.
 
+   > **Erratum (2026-12-04):** The maintainer has since made two knowing exceptions to that agreement, both for the merge to delete: flags-and-cross-media.md's decision 16 (the Flagged view carries its open item across the swap, #2566) and its decision 17 (search's hand-off carries an open feed article, #2600). Session 3 lists what each leaves behind.
+
 Asked at the start of Session 2, after the device pass:
 
 10. **#1692, the addresses inspector.** (a) **Remove it on iOS** once Addresses is a tab on both displays, moving its jobs to the message header's address menu (which has Copy, Compose To and From, and Revoke today; add Show Mail to This Address), the Addresses tab and "New Address…" in the From picker 〔.17356〕. **Recommended if Decision 9 lands the merge.** (b) Under the two shells, the inspector takes the reader's page while open, and the list keeps the left page. **Recommended if it does not**, because without the merge the split has no Addresses tab. (c) Keep today's three-column squeeze. Default: follows Decision 9.
 11. **#1647, Select mode on vertical bars.** (a) **Select mode hides the tab bar and its actions become system bottom-toolbar items**, so Move, Flag, Read and Archive own the strip 〔.13393〕〔.12267〕. **Recommended.** (b) Keep today's custom horizontal bar on purpose. Consequence of (a): the custom bar stays only where bars are horizontal; feed Select mode follows through feed-bulk-actions.md. Default: (a), after feed-bulk-actions.md PR D.
+
+   > **Erratum (2026-12-04):** The two plans now wait on each other: this default waits for feed-bulk-actions.md's PR D, which has not started, and that plan's Priority line puts its sessions after the Duo round. Ask Decision 11 with the order as part of it. (ii) **Recommended:** build #1647's Select mode on today's bulk bar (`Mail/MessageList/MessageListView+Bulk.swift`, `BulkActionBarLayout.swift`) and let PR D carry it into the shared bar later. Consequence: #1647 can ship in R3 without the feed plan, and PR D moves one more caller when it runs. (i) PR D first, on its own and ahead of its plan's order. Consequence: it needs that plan's decision 6 (its bulk bar's source scan) answered, and the maintainer's waiver of the gate its session waits for.
 
 Not asked again, on purpose:
 - **Your Oct 7 choices:** the drag handle and a stored width when flat; the list pinned to the fold in book pose; one animation back to your width on unfolding; the iPad-portrait overlay for open portrait; the laptop layout with the message on top and the list and controls below the fold; compose's laptop and open-portrait arrangements; no Cabalmail taps above a laptop fold or within 44 pt of a book crease; replies on the trailing side in a flat wide window; the iPad tab bar (built only with Decision 9's merge).
@@ -113,6 +122,9 @@ Session 1. R1 is everything below except the CI probe and the two R2 items; each
 - **Toasts and banners on the fold rule (#1648):** in book pose a toast sits in the half of the column that raised it, never across the crease. In laptop pose a toast with a button (Resume, Retry) sits below the fold and a status-only banner above it.
 - **Mail reader in system bars (#1667):** on the open Duo the reader's actions sit in the side strip, as the feed reader's do; in laptop pose they sit below the fold.
 - **Nothing re-marked on a close or open:** opening or closing the Duo, or resizing an iPad window across compact, no longer re-marks read a message you marked unread, and keeps Load Images on if you turned it on.
+
+  > **Erratum (2026-12-04):** PR 8 was dropped (2026-10-27, Decision 9's answer), so none of this has shipped. Until Session 3's merge a close or open still rebuilds the reader: with Mark as Read set to "On open" a message marked unread is marked read again, and Load Images resets. Mark as Read defaults to Manual (`MarkAsReadBehavior` in the Kit's `Settings/Preferences.swift`), so the device pass's Mark Unread row sets "On open" first and is expected to fail until the merge.
+
 - **Crease margins in book pose:** list-bar items and confirmation prompts move off the 44 pt band beside the crease, and message text starts at least 44 pt from it.
 - **Duo docs:** nothing in the app.
 - **R2, compact row drag (#1681):** on every iPhone and in a Duo Split View half you can drag a message out as an `.eml`; a held press still opens the menu.
@@ -137,6 +149,8 @@ The Duo is the long-term target of the rearchitecture, and nothing Duo-specific 
 - **Many Wave 3 Duo checks never ran.** The 3.2 scope planned Duo checks for its shell PRs C to H and none for 3.2 B; 3.2 D's session could not type into the split's search on the unfolded simulator (the TestFlight checklist's optional "Duo fold in the middle of a search"); the list-place check was done closed only ("Duo fold keeps the list's place"). Both checks are under "Background from the rearchitecture".
 - **Posture cannot be scripted.** `simctl` and SimDrive have no posture command. Folds were done by clicking Device Hub's posture buttons on the Studio's screen. So CI can test at Duo sizes but cannot fold.
 
+  > **Erratum (2026-12-04):** It can now be done without Device Hub, though not from CI. mail-navigation-refactors.md's fold check (2026-11-21, at its line 119) and flags-and-cross-media.md's soaks (from 2026-11-22, its line 557 on) moved a headless Duo simulator's hinge from a session on a third Mac, a MacBook with Xcode 27.2. The repo does not record how, and `docs/apple.md`'s simulator section still says a fold needs Device Hub. Session 2 asks the maintainer for the method and records it there.
+
 ## Where things stand
 
 **Toolchain and CI (run logs, read 2026-10-12).**
@@ -146,9 +160,13 @@ The Duo is the long-term target of the rearchitecture, and nothing Duo-specific 
 - The Studio: default Xcode 27.0, plus 27.1 beta 1 with the Duo simulator. The spec's measurements were taken there on Oct 7 with 27.1 beta. The working agreements also mention a 27.2 beta; Session 1 records what is installed, and a reading that differs from the spec's on another Xcode is re-measured, not taken as a regression.
 - Deployment targets are iOS 18, macOS 15, visionOS 2, watchOS 11 (`apple/project.yml:28-32`). So every Duo API stays behind `#if os(iOS) && canImport(SwiftUICore, _version: 8.0.85)` plus `#available(iOS 27.1, *)`, because "The compiler version cannot tell 27.0 from 27.1" (`FoldRegionQuery.swift` on origin/duo). The ratchet counts any `#if` containing `os(` outside `Shell/` and `Platform/` (`scripts/check-platform-conditionals.py:16-21`), so guarded code lives only there.
 
+> **Erratum (2026-12-04):** CI and the TestFlight and App Store uploads build with Xcode 27.2 GA (27B52). Both iOS legs run on iOS 27.2 runtimes, the Duo leg on the Duo-only 27.2 runtime (24B91016s) since 2026-11-06, so the ordinary iOS leg now executes `#available(iOS 27.1, *)` code too. From 2026-11-01 to 2026-12-04 the Duo leg ran on 88 stage pushes and passed 85 at the first attempt; two of the other three were test flakes (#2432, `BodyTextScaleTests`, flaky on both iOS legs). iOS 27.2 changes nothing this plan relies on, and iOS 27.3 is reportedly due in mid-December, so the device pass records the Duo's iOS version and build before anything else. No session has recorded the Studio's Xcode and runtimes since 2026-10-26.
+
 **The device.** It ships about 2026-10-23: #1652 ("ships 2026-10-23") and press headlines.
 
 > **Erratum (2026-10-25):** The device shipped, but the maintainer's is back-ordered until December 2026. #1652 was closed as not planned on 2026-10-25.
+
+> **Erratum (2026-12-04):** The maintainer's Duo arrived on 2026-12-04.
 
 **The shells today** (stage 271e2e16; paths under `apple/CabalmailUI/`).
 - **Two trees.** `SignedInRootView` draws `SplitShell` or `TabShell` (`Shell/SignedInRootView.swift:145-168`), chosen from both size classes and a 600 pt measured floor (`Shell/SectionLayoutPolicy.swift:78, 91-95`). Above the swap: the `SceneNavigator` (route, open message, search, selection and list place through `FolderListHold`), the toast overlay and compose's sheet (`Compose/Windows/ComposeRequestRouter.swift:66`). Below it, and lost on a close or open: the reader's model and web view, the folder panel, the inspector, and every other sheet (Move, Filters, New Folder, New Address, invite, Source, Contact editor). `ShellHandOff` turns the Settings sheet into the Settings tab and back (`Navigation/ShellHandOff.swift:49-62`).
@@ -183,6 +201,8 @@ The Studio also holds `claude/duo-fold-diag` (two diagnostic commits, never push
 ### Session 1: before the device (now to about 2026-10-23)
 
 > **Erratum (2026-10-25):** Session 1 now runs until the maintainer's device arrives, December 2026 at the earliest.
+
+> **Erratum (2026-12-04):** The device arrived on 2026-12-04. Every Session 1 item had merged, run or been dropped by 2026-10-29.
 
 Rules for every PR: if a release PR is open, nothing merges to `stage` until it has merged. Build with the Xcode CI actually selects (read "Xcode is set to" in the latest Apple run; 27.1 beta 1 today), chosen per command with `DEVELOPER_DIR`, never `xcode-select`. At most two open Apple PRs, and only PR 1 may run beside another. Never edit a source scan's text or anchor without the maintainer's yes up front. Layout follows size class, window shape and the active fold region, never the device: no `hostHasFold`, no idiom check, no pose names in code 〔.7625〕〔.19772〕. Cabalmail adds no animation of its own on a close, open or fold, except the divider's 〔.22320〕.
 
@@ -333,13 +353,20 @@ Write the consolidated device checklist from this pass, the spec's "What needs h
 
 > **Erratum (2026-10-25):** Session 2 starts when the maintainer's device arrives, December 2026 at the earliest; it is back-ordered.
 
-**Status:** The device pass has not started; it waits for the maintainer's device. Item 4's builds go ahead on the simulator at the maintainer's word (2026-10-29), each with its own Status line below.
+> **Erratum (2026-12-04):** The device arrived on 2026-12-04, and Session 2 starts now.
+
+**Status:** The maintainer's device arrived on 2026-12-04, and the pass starts on the current TestFlight build; read "Session 2 after the hold", at the end of this section, first. Item 4's builds went ahead on the simulator at the maintainer's word (2026-10-29) and shipped in 1.41.0 and 1.42.0, each with its own Status line below. Decisions 10 and 11 have not been asked.
 
 1. **Device pass, part a (on arrival, on whatever TestFlight build is current).** The maintainer runs the checklist; the session prepares builds and files issues. The spec's hardware questions come first: the inner display's point size and fold frame (every number here assumes 951 × 669 pt); the keyboard in book, laptop, open wide and open portrait (height, hide key, formatting row, and whether it keeps the caret off the fold); tap accuracy at 20, 32, 44, 56 and 64 pt from the crease; whether taps on a laptop's upright half rock the device and how many list rows fit below the fold; fold-region timing for the hinge hold; tent; StandBy; flipping; Split View halves; a pinned video; leading swipes and the edge Back swipe with the strip on the left. Also record without re-proposing: duplicate toasts with two scenes; the list showing its top until the refresh after a close or open; the inspector and folder panel closing; address drag direction (#1682); notifications with two windows; a fold mid-gesture. Note whether two closed iPhone issues show up on the Duo, without reopening them: #2029 (a stray Reply after Command-R on the iPhone tab layout) and #1669 (a safe-area shift after rotation).
+
+   > **Erratum (2026-12-04):** Parts a and b are one pass now: R1 and every Session 2 build were on TestFlight before the device arrived, so part b has nothing to wait for. The pass runs the checklist under "Session 2 after the hold", which replaces #2263's text where they differ, and starts with the Duo's iOS version and build. Three runs need more than a TestFlight build, because each stops the app from Xcode: G2, 3.3 C and Session 3's 15-minute check. They need a development install on the Duo (the device registered and Developer Mode on). Rows 300 and 700 need a folder of 700 or more messages: the maintainer's own account on the device if it has one; else `SoakBig` (800 messages, in stage test account 2) on a Duo simulator, which answers the code question but not the feel; signing the device into the test account is the last choice, since switching accounts clears the app's caches, outbox, drafts, notification folder list and debug log.
+
 2. **Part b (once R1 is on a stage TestFlight build).** Re-run R1's rows: the columns, toasts, Search, the reader bar, compose, margins.
 3. Pass list-place findings to multi-window-and-restore.md and sqlite-mail-store.md. Close #1962 on a pass, #1651 when section E is covered, #1652 when both gates are met. Ask the maintainer whether to delete `origin/duo`.
 
    > **Erratum (2026-10-25):** #1652 was closed as not planned on 2026-10-25, so only #1962 and #1651 close here.
+
+   > **Erratum (2026-12-04):** Name the reader for each list-place finding: how the list showing its top until the refresh feels goes to multi-window-and-restore.md's decision 6 (unanswered); a stale route after a relaunch to its R1b; which window a warm notification opens to its R4 (#2028); and row 700's timings to sqlite-mail-store.md's PR 3.3, as its before-measurement. A laptop fold still remounts the mail list (`FolderListHold`'s move), and the merge does not change that, so the merge's no-rebuild promise covers closes and opens, not laptop folds. Issues to close on a passing row: #2259 and #2262 (fixed by #2265 in 1.40.0), #1681 (#2269) and #1686 (#2281), all fixed but still open; and #1648, #1649, #1666, #1667, #1680, #1962, #1963 and #1651 as their rows pass. #2258 and #2260 stay open for Session 3. #2275 (Edit Draft's second signature) was fixed by #2277 in 1.41.0 and is closed. The known gap in drops onto the Rich Text body (a Send tapped while a dropped message's source is still loading goes without it) is unchanged and has no issue; it reproduces on the Mac and on a Duo simulator, so file it rather than wait for the device.
 
 4. Ask Decisions 10 and 11 in one batch, then one PR each, bugs first:
    - the issues the pass filed;
@@ -353,6 +380,8 @@ Write the consolidated device checklist from this pass, the spec's "What needs h
    - **the laptop layout** (#1649), from the Session 1 prototype: in laptop pose the reader column shows only the message in the top half, with the navigation bar hidden, and a panel below the fold holds the header (folder button, folder name, Filter, Select, Settings), the list (same anchor and checked rows), the bottom toolbar (Reply, Archive or Trash, Flag, Read, Page Up, Page Down, a Message menu, Compose) and the tab bar if the system puts it at the bottom 〔.49942〕〔.50159〕. Feeds and Search use the same panel; Addresses puts its list there. The Message menu and the page buttons go in every tall window's bottom toolbar 〔.50681〕. Compose in laptop pose: the body above the fold, fields and buttons below while the keyboard is down 〔row .51954〕;
 
      **Status:** First part built ahead of the device (2026-10-29), for Mail and Search; merged as #2282, with the reader's tall-window bar in #2283 (2026-10-30). `LaptopPanelPolicy` arranges the split on a horizontal fold across a tall window: the list column hidden, the reader's navigation bar hidden, and the message ending above the fold through a bottom padding inside its own action bar's inset, so the bar stays at the window's bottom edge and serves as the panel's bottom toolbar. `LaptopListPanel` holds the list and its bar (folder button, folder name with its switch menu, Compose, More, the addresses `@`, and the Filter, Sort and Select row; a fold closed an open addresses inspector, which would run up the upright half, until addresses moved into the panel: see the Status lines below) between the fold and that bar, with the search field only while a search is engaged; the folder panel opens below the fold. The list moves rather than being drawn twice: `SceneNavigator.listMoves()` hands the mounting list the window's selection and place. On the Duo simulator (Xcode 27.2, iOS 27.1, Device Hub's Book preset on the turned device): the web view ends at y 455.6 against the band's 455.5, the panel's bar starts at 505.7, four rows show above the reader's bar, a row picked in the panel opens above, and across every fold and unfold of the check WebKit logged no new page and no load. The open message's row stays highlighted both ways, and the list lands on the other list's row (clamped at the folder's end). Launched straight into laptop pose, the app reopened the last message above the fold with its row highlighted in the panel: a list the move replaced takes no restore (`ListPlaceTracker.mayTakeParked`). A safe-area inset in place of the padding left the web view blank. Then the reader's own bar in every tall window (`ReaderToolbarLayout.tallBar`, published as `\.readerFillsTallWindow`): Reply, dispose, Flag, Read, Page Up, Page Down, the More menu (which takes the display toggles) and Compose, in the spec's order 〔.50159〕〔.50681〕; on the simulator, in laptop pose and open upright, Page Down moved a long HTML message by most of a screen and Page Up brought it back, and the More menu opened below the fold. Still to do then: the Message menu's own rows, Feeds, Addresses' list in the panel, the Settings gear on the panel header, and compose in laptop pose (see the Status lines below).
+
+     > **Erratum (2026-12-04):** The panel and the overlay now also hold two lists built since: the Flagged view's (#2566, flags-and-cross-media.md B5.2) and search's sectioned results with their All, Mail and Feeds control (#2600, B5.3). That plan's soaks ran both in book and laptop pose on the simulator; not yet run are hardware, a search typed in the open poses, ⌘M, and fold round trips. The fold's list hold does not move the Flagged list, so its scroll place is lost across a fold. The tall bars keep their sets, but Flag now names the default flag and holds a menu of up to 21 flags, in the feed reader too (#2420), and the filter row lost its All pill, made Unread and Flagged toggles, and made Flagged a menu of up to 23 rows (#2334, #2425, #2647). The reader header's TLS chip (#2674) and flag chips are display-only, so they don't break the laptop rule.
 
      The rest of the laptop layout was planned on 2026-10-30 in the Claude Doc "Duo laptop layout: Feeds and Addresses" (private to the maintainer's account) as three PRs: the feed reader's own bar in every tall window, Feeds in the laptop panel, and Addresses' list and a Settings gear in the panel.
 
@@ -372,6 +401,8 @@ Write the consolidated device checklist from this pass, the spec's "What needs h
 
      **Status (compose in laptop pose):** Built ahead of the device (2026-10-31), after a local probe run on the Duo simulator: a `.bottomBar` group of five fits the laptop sheet (it stays at the bottom under the keyboard, so it shows only at rest); the software keyboard's frame runs from the fold for a field (0, 455.5, 669, 495.5) and from 387.5 with the web view's accessory bar; making the web view first responder before the JS focus raises the keyboard; the form has a keyboard inset, but a keyboard arriving after focus doesn't scroll the field into view; and scrolling the body's row to its bottom returns the form to its top. Built: `ComposeLaptopPolicy`, `ComposeLaptopArrangement` and its reader, `ComposeToolbar`, the body's laptop height, the formatting controls folding away, compact section spacing, the banner and toast below the fold, and Edit Message (`focusRestoringCaret`). On the Duo simulator in laptop pose at rest: the body's web view at y 219 to 440, the From label below the band with its row from 525.7, Subject at 857 to 879 above the bar at 885, the five controls at 884 to 922 and the picker and formatting bar folded away; while typing, Cancel, Attach and Send at the top and the focused field above the keyboard. Eight folds with the body or To focused and typed in built no new web page and kept the focus and the text. Edit Message raised the keyboard in Rich Text and in Markdown, and new typing landed at the old caret. Two measured surprises changed the plan: the body's own 240 pt floor doesn't fit above the fold under the sheet's bar and section header (about 221 pt does), so a laptop height may go down to 120 pt; and the rest metrics read back half a point either side of a height, so only a move of more than a point replaces them. A review pass then found three more, fixed with a check on the simulator: Send stayed disabled over a finished form, since a toolbar content type's body doesn't refresh for the model's reads (the bar now takes its state as values); a posture change could take the focus and the keyboard away without a hide notification and leave the bars at the top (the keyboard now counts only while something has focus); and a field focused before the keyboard arrived, or before a fold, stayed under the keyboard (the focused field, Subject included, is now scrolled above it: To at y 180 and Subject at 398). Not checked: the toast and the send-error banner (the test account may not create addresses or send mail), attachments overflowing the space below the fold, Open in New Window from the bottom bar, the hosted reorder test the design proposed, and everything the device owns (the real keyboard, a hide key, the angle). Merged as #2297; its new caret test then hit the visionOS editor flake (#2252) on the stage push, and the live-editor tests now skip on visionOS when the editor never loads (#2298).
 
+     > **Erratum (2026-12-04):** Two later changes touch this. #2524 (1.57.0) converts the software keyboard's frame into the window's coordinates (`Platform/SoftwareKeyboard.swift`, read by `ComposeLaptopReader`) for compose in laptop pose beside another app, and on the closed Duo drops the 57 pt banner lift for the plain 6 pt gap. Its soak saw both on the simulator; not seen are the offline and failed-send banners on the closed display, landscape, a hardware keyboard, and the keyboard up in a Split View half. And #2493 (1.55.0) made compose's From picker a popover with a filter field (`Compose/FromPicker.swift`, arrow edge at the bottom, about 380 by 440 pt ideal). Where it lands in book and laptop pose is unmeasured; in laptop pose only about 360 pt separates the From row (y 525.7) from the bar (y 884). By the code, while the keyboard is up in laptop pose compose's toast goes back to the sheet's top, above the fold, and clears after 7 s. All of these can be measured on the simulator before the device.
+
      **Status (the attachment presenter):** Built ahead of the device (2026-10-31), the first half of the Attachments row, with no change in behaviour. The chips' Quick Look, invitation sheet and macOS open moved out of `AttachmentStrip`'s own state into a `Platform/` adapter the reader hosts (`presentsAttachments()`, `\.openAttachment`), and which attachments open as an invitation is a tested rule (`AttachmentOpenRoute`). The strip's six platform conditionals leave the allowlist (55 files, 135 blocks). On the Duo simulator open upright and the iPad simulator in landscape, a chip opened its image in Quick Look and its close button brought the reader back, twice on the Duo. Not checked by hand: the macOS open (the Mac app's session has expired on the Studio) and an invitation (no message in the test mailbox carries one); both paths are the strip's code, moved. Merged as #2292.
 
      **Status (the Attachments submenu):** Built ahead of the device (2026-10-31). The Message menu gains Attachments after Show Remote Content, a row per attachment with its chip's symbol (`AttachmentIcon`) that opens it through the reader's presenter (`ReaderAttachmentsMenu`, a view of its own so it reads `\.openAttachment` inside the presenter). As decided, it has no Add to Calendar row: an invitation opens the way its chip does. On the Duo simulator, open upright and in laptop pose, picking the attachment row opened Quick Look and its close button brought the reader back; in laptop pose the six-row menu topped out at y 624, below the fold, and Quick Look's close button sat at y 28, above it (the decided exception for system screens). The menu's rows drop their accessibility identifiers, so the check drove them by screen position. Merged as #2293.
@@ -379,12 +410,21 @@ Write the consolidated device checklist from this pass, the spec's "What needs h
      **Status (Previous and Next):** Built ahead of the device (2026-10-31). The Message menu's first row, nearest the bar's button, holds Previous and Next (`ReaderListStepRow`). They send `WindowCommand.step` to the window, and the list in front answers (`MessageListStepping`): it opens the row above or below the open message as a tap does, without the tap's focus, scrolls to it, and keeps the next page loading as the open message moves, since a list put away behind the reader runs none of its rows' own loads. `ListStepPolicy` walks the loaded rows to the nearest one the filter shows, with no wrap and never to the next unread. Once a refresh has dropped the open message (the Unread pill's search runs again without a message just read), it steps from the gap the message left, placed by the neighbours it had. The list reports what it can step to, and the buttons dim from that report, which the list keeps while it is put away. In Select mode no step is taken. On the Duo simulator: Next and Previous in laptop pose, with the panel's row highlighted and centred, and open upright with the list put away after a row was picked from it. Known gap: launched straight into open upright with a restored message, the list behind the reader has never loaded, so the buttons dim until the list is shown once. Merged as #2295.
 
      **Status (feed Previous and Next):** Built ahead of the device (2026-10-31). In a tall window the feed reader's View menu, which stands in for the Message menu there (answer 3 of 2026-10-30), opens up from its bar with Previous and Next nearest its button. As decided, it has no Links row. The feed list answers the same step command (`FeedListStepping`): it opens the item above or below as a tap does, scrolls to it, reports what it can step to, and asks for the next page as the open item nears the end, again when a reload cuts the list back to its first page. The open item's last place lives on the list's model (`FeedItemListViewModel.stepPlace`), so a list that takes the model over across a fold keeps it. Only the reader's own bar carries the row: on iPadOS 18 to 26 a tall window keeps the system top bar, and its View menu is unchanged. On the Duo simulator open upright in All Feeds, in the Unread pill, Next opened the item below, and the list highlighted it when it was shown again. Merged as #2296.
+
+     > **Erratum (2026-12-04):** Two lists built since don't answer Previous and Next: the Flagged view's (#2566) and search's All and Feeds results (#2600). Only `MessageListStepping` and `FeedListStepping` take `WindowCommand.step`, and `ListStepReporter` keeps the last list's report until another list in the same surface replaces it (`Commands/ListStep.swift`), so in those two the menu's Previous and Next may stay enabled and do nothing. A search begun from a feed list now opens on Feeds, which makes this likelier. It reproduces on the simulator, so it is a bug to fix before the device pass reaches its Previous and Next row.
+
    - **sheets by window shape:** trailing in a wide window, book included; centered in a tall one; Cabalmail's own sheets other than compose take only the region below a laptop fold 〔.13567〕;
 
      **Status:** Built ahead of the device (2026-10-29); merged as #2280 (2026-10-30). Each window's root publishes where its sheets sit (`windowSheetPlacement()`, `\.sheetsSitTrailing`, by `SheetPlacementPolicy.sitsTrailing`, the rule compose's sheet already used), and Cabalmail's own sheets apply it (`windowShapedSheet()`): Move (reader, row and selection), Filters, New Folder, New Address (compose and Addresses), Settings, Source, an invitation, the contact picker and the feed sheets. The system's contact and event editors keep the system's placement. In laptop pose a sheet takes the `.medium` detent. On the Duo simulator open flat, New Folder sat on the trailing side; turned and in book pose (laptop), its bar sat at y 504 of 951, just below the fold. Trailing, a sheet's bar splits as compose's did (#2259): Move and Settings kept their title-only Cancel and Done in a horizontal bar at the top, and Settings' pushed Diagnostics put its back button in the strip, below the clock. Both looked the same with and without compose's `verticalBarsOnceShown()`, so the sheets don't take it; none of them has a list long enough to show whether its bar scrolls away. Not checked by hand: iPad in landscape, which follows the same rule as compose's sheet there.
+
+     > **Erratum (2026-12-04):** Two Move sheets added since don't apply `windowShapedSheet()`: the Flagged view's (`Flagged/FlaggedItemCommands.swift:45`) and search's (`Search/SearchItemCommands.swift:53`), both reached through ⌘M, so only with a hardware keyboard. No test checks that a new sheet applies it. The Settings sheet, which takes the `.medium` detent below a laptop fold, now holds text fields (Settings > Agents, Rules and Flags), so the keyboard over that sheet needs a device row. The recovery-email prompt (`ContentView.swift:37`) is presented outside the fold scope, as it was before the hold.
+
    - the empty reader shows the folder's unread count 〔.14932〕;
 
      **Status:** Built ahead of the device (2026-10-29) and merged as #2279 (2026-10-30), at the maintainer's word to do what needs no device: "No message selected" now reads "Nothing unread in INBOX." or "N unread messages in …" from the folder's count (`MailReaderChoice.emptyDescription`), on every shell. Checked on the Duo simulator open flat.
+
+     > **Erratum (2026-12-04):** #2606 (open): under search's Feeds or All scope the empty reader column says "No message selected" with a folder's unread count.
+
    - Select mode per Decision 11, with any 27.1 modifier in a `Platform/` adapter (after feed-bulk-actions.md PR D);
    - #1692 per Decision 10;
    - turning on detached-reader-window.md's open-Duo entry point if it has landed (regular width, on request, falling back in place).
@@ -393,15 +433,117 @@ Write the consolidated device checklist from this pass, the spec's "What needs h
    > **Erratum (2026-10-26):** The spike runs in Session 1, per Decision 9's answer. Session 2 runs no spike.
 5. Releases R3 (and R4 if the filed issues are many), each soaked on the Mini and the Studio simulator, and checked on the device per Decision 7. Open portrait and sheet placement change iPad too, so each says so in its fragment. If a fix needs `Navigation/SceneNavigator.swift`, wait for mail-navigation-refactors.md PR 1, since the type body is at 241 of 250 lines.
 
+   > **Erratum (2026-12-04):** The wait is lifted: mail-navigation-refactors.md's PR 1 merged (#2529, 1.58.0), and on 1.74.0 `SceneNavigator`'s class body is 197 of 250 lines and the file about 420 of its 500; recount with SwiftLint before adding to either. Item 4's builds already shipped in 1.41.0 and 1.42.0, and every release since promoted on simulator evidence, so R3 is now the device pass's fixes plus Decisions 10 and 11's builds, and Decision 7 holds its promotion.
+
+**Session 2 after the hold (added 2026-12-04).** Written the day the maintainer's device arrived, against `stage` at `9749687` (1.74.0), after a review of everything merged since 2026-11-01. It replaces items 1 and 2's order, and #2263's text where the two differ; the errata dated 2026-12-04 in this plan carry the detail.
+
+The order:
+1. Day one: the device rows below, on the current TestFlight build, the iOS version and build first.
+2. Beside the pass, on the simulator, bugs first: Previous and Next in the Flagged view and search's results (item 4's erratum), the two Move sheets without `windowShapedSheet()` (the sheets erratum), and an issue for the Rich Text drop gap (item 3's erratum). Then measure the From picker popover, and compose's toast with the keyboard up, in book and laptop pose on the simulator, so the device rows confirm rather than discover.
+3. The first pass, parts a and b as one, in the order below. One issue per finding; close each issue its row passes.
+4. After the pass, one batch: Decisions 10 and 11 (Decision 11 with its erratum's choice) and ipad-layout-and-keyboard.md's PR A decision 2. Then R3: the pass's fixes and Decisions 10 and 11's builds, held for the device by Decision 7.
+
+Asked now, before the pass:
+- Whether platform-conditionals.md's FU-1 starts beside the pass. It needs no device, Session 3 waits for it, and sqlite-mail-store.md's PRs 3.2 to 3.5 wait for Session 3. **Recommended:** yes. **Answered 2026-12-04: yes, on the Mini**, in its own thread; it merged the same day (#2680).
+- How Decision 7 holds Promote (its erratum).
+- A development install on the Duo, for G2, 3.3 C and Session 3's 15-minute check. **Answered 2026-12-04: yes.**
+- Which account has 700 or more messages for rows 300 and 700 (item 1's erratum). **Answered 2026-12-04: the maintainer's own account has such a folder**, so rows 300 and 700 run on the device without `SoakBig`.
+- How the MacBook's sessions moved the hinge headless (the erratum under "Why"), to record in `docs/apple.md`.
+
+**The device checklist.** "Laptop rule": nothing Cabalmail draws is tapped above the fold, except links in a message. "Book rule": nothing is tapped within 44 pt of the crease (431.5 to 519.5 pt across the 951 pt window, until day one measures it). A row marked *expected to fail* checks a known gap and records it.
+
+*Day one.*
+- The Duo's iOS version and build; the inner and outer displays' point sizes (every number here assumes 951 × 669 pt inside); the fold region's frame in book and laptop.
+- The first launch after the transfer: whether Cabalmail opens signed in with its saved mail and asks for anything. Take list-place readings only after the Duo has made its own windows.
+- Tap accuracy in book at 20, 32, 44, 56 and 64 pt from the crease.
+- The hinge: how long the fold region takes to turn active, whether it drops out under small movements, and laptop at a real angle, to tune `FoldSettler`'s 50 ms and `FoldHold`'s 0.6 s.
+- The software keyboard in book, laptop, open wide and open portrait (height, hide key, formatting row, the caret kept off the fold); a hardware keyboard in laptop pose.
+- Laptop pose: whether taps on the upright half rock the device, and how many list rows fit below the fold.
+
+*First pass: layouts and the fold rules.*
+- Columns (#1666): the stored width flat, the grip, a double tap and Reset to Fold, the pin in book, the unfold animation, a drag across the crease.
+- The floating folder panel flat, in book and in laptop: its width, and whether its bars stay out of a side strip of their own (the first device finding, 2026-12-04; #2678).
+- Opening the folder panel with a swipe from the list's leading edge, flat, in book, upright with the list over the reader, and below a laptop fold, with the strip on either side: the panel follows the finger and opens past halfway or on a flick; a row's swipe started farther in, a touch and hold, a scroll and a tap in the band stay the row's (the maintainer's request, 2026-12-04; #2682).
+- Crease margins in book (#2253): list-bar items, confirmation prompts as alerts, message text 44 pt off the crease.
+- Swipes with the strip on the left: leading swipes and the edge Back swipe, full swipes near the fold, trailing swipe buttons in book; AutoFill across a fold.
+- Open portrait as the overlay (#1686, #2281), also after a trip to the background and a turn (#2525 saw an empty reader after one on iPad).
+- The laptop panel for Mail and Search (#1649, #2282); the reader's tall bar with Page Up and Page Down (#2283); the feed reader's bar and Feeds in the panel (#2285, #2286); Addresses and Settings in the panel (#2287, #2289), and VoiceOver over the addresses cover.
+- The Message menu: the Addresses submenu's scroll, Attachments into Quick Look, Previous and Next for mail and feeds (#2290 to #2296). In the Flagged view and search's results, Previous and Next are expected to fail until fixed.
+- The Flagged view in book and laptop: its list in the panel, a row opening above the fold, a fold and unfold with a row open (its scroll place is expected to be lost), and a message and a feed item opened from it through a laptop round trip.
+- Search's All, Mail and Feeds control and sectioned results in book and in the laptop panel; a search typed in each open pose; an article opened from a result; #2606's empty-reader text.
+- Flags: hold Flag in both readers' bars, flat, in book and in laptop, with a long palette (up to 21 flags): where the menu lands, its scrolling, a pick; the Flagged pill's menu (up to 23 rows) and the pill row against the crease; a swipe flag on the folded Duo (flags-and-cross-media.md's Stage A row).
+- Sheets by window shape on both displays and in a partial fold (#2280): Move, Filters, New Folder, New Address, Settings, Source. With a hardware keyboard, ⌘M from the Flagged view and from a search: expected to come up unshaped until fixed.
+- Settings > Agents, Rules and Flags in laptop pose, with the keyboard up over the `.medium` Settings sheet.
+- The address list's Favorites pill and "Show all addresses" row in the panel and the inspector, flat and in book; book with the inspector open (#1692).
+- The reader header's TLS and flag chips above a laptop fold: nothing answers a tap; the header's height with many flags.
+- Toasts and banners (#1648): in book, inside the column that raised them; in laptop, buttons below the fold and status above; on the closed display, at the plain 6 pt gap and clear of the strip (#2524), including the offline notice and a failed send's banner; the same toast in two windows.
+- The empty reader's unread count (#2279); the reader's actions in the side strip (#1667); Search on the vertical tab bar (#1963); the tab bar's shield with a side tab bar.
+
+*First pass: compose.*
+- The compose sheet in every pose with the keyboard up, Cancel and Send in reach (#2259, #2262).
+- Compose in laptop pose with the software keyboard and its hide key, and with a hardware keyboard: the fields below the fold, Cancel, Attach and Send in the top bar while the keyboard is up.
+- Compose in laptop pose in a Split View half beside another app, as the keyboard rises and falls (#2524).
+- Compose's toast and send-error banner in laptop pose (the toast goes to the sheet's top while the keyboard is up); the offline notice above a laptop fold in the main window.
+- The From picker popover flat, in book and in laptop pose: where it lands, and whether its filter field and rows keep to the rules (#2493).
+- Reply, New Message and a mailto, folded and unfolded, give the sheet and return to their window; compose's focus from closed to book with the keyboard up.
+- Open in New Window flat, in book and from the laptop bar, then type at once into Subject, To and the body (#2532 lost a word on iPad).
+- A draft in a background compose window across a close and an open; the Views Open pill; Discard in a compose window, and a compose window in a Split View half, gone for good.
+- Drag and drop in Split View both ways: rows out (#1681), files and images in, a message onto a folder; a message dropped onto the Rich Text body and Send tapped at once (the known gap: record whether real timing hits it).
+
+*First pass: across closes, opens and folds.*
+- The chain (closed, Book, Open, rotate, Book in laptop, rotate back, closed) with: a message open; a feed item open (#1962); a search with a message beside it; the Search, Addresses and Settings tabs (#2260, expected to fail); Select mode with two rows checked and the bulk bar clear of the crease.
+- Sheets across a close and an open: Move, New Folder with typed text, Filters, New Address, invite, Source, Quick Look (#2258, expected to fail).
+- Mark Unread, then a close and an open, with Mark as Read set to "On open" (expected to fail until Session 3).
+- Settings editors that save only on Done, and sign-in, across a fold.
+- The reader's scroll place across closes, opens and folds; HTML at the inner width, fixed-width HTML, and remote images after a close and an open.
+- A message deleted elsewhere while it is open: the reader lets go in the wide split, the upright overlay and the laptop top half (mail-correctness.md's PR 2 check, never filed).
+- Book, laptop and open tall turned 180°, and a fold made upside down.
+- The closed display: in Search, open a result, go Back and open another (#2605); the folder list's drawer and Back from INBOX (#2336, #2353).
+- A close, an open or a fold in the middle of a gesture; tent, StandBy, flipping the open device, a pinned video.
+- Risk 12: after a close or an open with Settings open, nothing the old tree writes shows up.
+
+*First pass: windows, notifications and keyboard commands.*
+- Split View on the inner display: the halves' sizes, resizing, which side the strip takes, which app goes to the outer display, the pair on reopening; the closed display with a second window open.
+- 3.3 B: two windows on one folder, unfolded; Resume in one; fold and unfold while reading.
+- 3.3 D and #1651 E: a notification tap folded and unfolded, cold and warm, with two windows: which window opens. A Spotlight feed article (#2553) in each pose, cold and warm.
+- The main window back in front: how long the list shows its top and "No message selected"; the inspector and folder panel closing on a close or an open.
+- 3.1 B and C: Reply and Mark as Read from a hardware keyboard across a fold, each acting once; the Message menu following the Search tab.
+- VoiceOver order across the split and through the strip, and focus after a close or an open; the strip under Reduce Transparency; Dynamic Type at 466 pt landscape.
+- Watch, without reopening them, for #2029 (a stray Reply after ⌘R) and #1669 (a safe-area shift after a rotation).
+
+*First pass: list place.*
+- G1: INBOX at about rows 30, 300 and 700, folded and unfolded repeatedly, then a scroll during the refresh, also with the Unread pill on. Record how the list showing its top until the refresh feels.
+
+*With a development install.*
+- 3.3 C and G2: stop the app from Xcode and relaunch, folded and unfolded, once changing pose in between; each window's route and list place come back.
+
+*At Session 3's start, and later.*
+- Session 3: the 15-minute one-tree check; the spike's bugs (the first close after launching open shows no Back button and no strip actions; Feeds in book; the mail reader's web view across closes and opens, Load Images, a sheet raised from the reader); #2258 and #2260 against the merge.
+- Later: Decisions 10 and 11's builds; detached-reader-window.md's open-Duo entry point, refresh-scheduling.md's PR 4 and multi-window-and-restore.md's R6 once they merge; sqlite-mail-store.md's PR 3.3 on the device.
+
 ### Session 3: the one-tree merge (with Decision 9), or the reader-bar refactor alone
 
-**Status:** Not started (2026-10-27). The merge, by Decision 9's answer of 2026-10-27, after Session 2 and FU-1. It carries the spike's `underBottomGlass` change and answers the bugs the spike recorded (Decision 9), and starts with the 15-minute check on the maintainer's Duo that the spike's caveats call for.
+**Status:** Not started (2026-12-04). The merge, by Decision 9's answer of 2026-10-27, after Session 2; FU-1 merged on 2026-12-04 (#2680). It carries the spike's `underBottomGlass` change and answers the bugs the spike recorded (Decision 9), and starts with the 15-minute check on the maintainer's Duo that the spike's caveats call for, which needs a development install. sqlite-mail-store.md's PRs 3.2 to 3.5 wait for it.
 
 **With the merge.** After platform-conditionals.md's FU-1 and Session 2. One root on iOS: a tab view with Mail, Feeds, Addresses and Search on both displays and on iPad, split views inside Mail, Feeds and Search that the system collapses on the outer display, Settings as a sheet from a gear on each tab's first screen, and folders as the system sidebar with one control for it (Cabalmail's folder button in book and laptop poses) 〔.18737〕〔.19068〕. Whether the folder sidebar overlays or the leading column becomes a stack is the spec's open choice 〔.19313〕, decided by prototyping both in Decision 9's spike. The merge deletes `ShellHandOff`, the tab and split shells' hand-off rules and PR 8's carry, hoists every sheet to the root, and keeps the split view's preferred column current so a collapse lands where the narrowing rule says 〔.20662〕. It carries FU-12 with it: the reader reads layout and window shape, not the size class. Several PRs, its own release or two; the source scans on `SplitShell.swift`, `TabShell.swift` and `ShellHandOff.swift` need the maintainer's yes. Risk: high.
+
+> **Erratum (2026-12-04):** No source scan reads `ShellHandOff.swift`. The scans that need the maintainer's yes are Risk 10's, with its errata.
 
 > **Erratum (2026-10-26):** The trimmed spike builds no folder-sidebar prototype (Decision 9's answer), so it does not settle overlay against stack; the merge session prototypes and settles that choice.
 
 **A third hand-off the merge deletes (added 2026-11-22).** The Flagged view (flags-and-cross-media.md, B5.2, #2566) carries its open item across the shell swap, by the maintainer's answer there (decision 16, a knowing exception to 00-working-agreements.md's "no new hand-off rules"). It goes with the swap: in `FlaggedNavigationState`, `handOff`, `rehome` and the `Parked.row` case; in `SceneNavigator+Flagged.swift`, `flaggedTreeChanged` and `flaggedFollowsSection`, with the calls to them where a rebuilt mail or feed tree takes the window over in `SceneNavigator.swift`. Their tests go too: the swap cases of `FlaggedViewSwapTests`, the swap cases of `FlaggedNavigationStateTests`, and the door-left-named tests of `FlaggedViewBackOutTests`. What stays, and what the merge has to keep working when the system collapses a split that shows the view over a folder: `Parked.ref`, which is how a restored window's list reopens its stored item; `backOutBeneath`, since Back from the view's list onto a list with a row still picked pushes the stack forward again whatever put the folder beneath (the swap today, a collapse then); and the rule that a row closed in the view's reader is recorded as closed in the resume session. The `.split` door and the two tab doors are the merge's to redraw: under one tree every layout has the tabs.
+
+**What else the merge carries (added 2026-12-04).** Checked against `stage` at `9749687` (1.74.0).
+- **A fourth hand-off.** Search's hand-off (#2184) now carries an open feed article as well as a message, with a scope rule that applies only on a swap (#2600, B5.3, by flags-and-cross-media.md's decision 17, a second knowing exception to "no new hand-off rules"). It goes with the swap: the article's carry in `SceneNavigator.swift` (`:245`, `:818`, `:846-847`), `SearchPlace.leaveLayout` (`Search/SearchPlace.swift:142-146`), `SearchScopeState.layoutChanged` (`Search/SearchScope.swift:67-69`) and its calls in `Mail/Search/SearchView.swift` (`:107-109`, `:177-179`), with the swap cases of `SearchArticleHandOffTests`, `SearchPlaceTests`, `SearchPlaceFrontTests` and `SearchScopeStateTests`. `SearchFront.wide` stays for the Mac. Choose one holder for an open article before the merge.
+- **The Flagged view's landing tests.** `FlaggedViewLandingTests` joins the paragraph above: its swap cases go and its restore cases stay. #2604's `smartViewHolds`, `heldByView` and `folderAlone` stay.
+- **The folder-list landing.** #2329's `startsOnFolderList` (`Navigation/TreeGate.swift:20-33`) needs a home under one tree, and the merge decides what a widened split with no folder open shows.
+- **The navigator's slots.** `Navigation/MailNavigationState.swift:14-29` says a one-tree navigator deletes `gate` and the `tree` parameters "and nothing else". The narrowing order 〔.20662〕 is not built; its slot is `handOff`.
+- **The spike branch.** `claude/duo-spike-one-tree` (521f029b) is 948 commits behind `stage`. `mailTrees.appear` and `applyMessage` are gone from `stage`; `setCompactColumn` and `setFeedColumn` remain. Read it for the approach only.
+- **Sheets to hoist** now include the Flagged view's and search's Move sheets.
+- **FU-12 grew.** It now also takes `Feeds/Reader/FeedItemDetailView.swift`'s two `#if os(iOS)` blocks (the size-class read and `chrome`), which FU-1's PR (#2680) found live since the feed reader's tall-window bar and handed over (`../platform-conditionals-followups.md`, the 2026-12-04 errata under FU-1 and FU-12). The platform-conditionals check printed 49 files and 115 blocks after #2680.
+- **The list across a laptop fold** still remounts (`FolderListHold`'s move), so the post-merge check sqlite-mail-store.md's PR 3.3 relies on covers closes and opens, not laptop folds.
+- **Size.** The merge is larger than planned, but easier to model: `Shell/OrnamentShell.swift` (visionOS) already draws tab doors with no swap. `Shell/WideMail.swift` (564 lines, shared with the Mac, so its `.split` door stays) and `Shell/CompactMailStack.swift` are new since the plan was written. If `.tabs` becomes a regular-width layout, the closed display's banner gap (#2524) needs a second look.
+- **Order.** sqlite-mail-store.md's PRs 3.2 to 3.5 wait for this merge, so the path to them is Session 2, then this session; FU-1, which this session also waited for, merged on 2026-12-04 (#2680).
 
 **Without it (optional).** FU-12 alone, as `../platform-conditionals-followups.md`, FU-12 ("Reader action bar on ShellLayout") describes, renamed "the reader bar on layout and window shape": the reader reads `ShellLayout` and the window's shape instead of the size class, `ReaderToolbarPolicy.Placement` gains `.desktop`, and 15 blocks leave the allowlist. It must keep PR 6's inputs and the tall-window Message menu. Screenshots before and after on iPad (26 and 27 behaviour), narrow iPad, iPhone, Mac, visionOS and the Duo simulator. Risk: medium-high. If it never runs, nothing breaks.
 
@@ -421,6 +563,8 @@ Write the consolidated device checklist from this pass, the spec's "What needs h
 | `docs/apple.md` | PR 11 | docs-and-bookkeeping.md |
 
 > **Erratum (2026-10-15):** hardening-web-and-writes.md PR 3 merged to `stage` on 2026-10-15 as #2057 (`f078467`). It changed the body-rendering bridges (`HTMLBodyView.swift` and its bridge extensions), not the reader files in this row, so it no longer contends for them.
+
+> **Erratum (2026-12-04):** Files missing from the table that Session 2's fixes or Session 3 touch: `Navigation/ShellHandOff.swift`, `Navigation/SceneNavigator+Flagged.swift`, `Navigation/FlaggedNavigationState.swift`, `Navigation/MailNavigationState.swift`, `Search/SearchPlace.swift`, `Search/SearchScope.swift`, `Mail/Search/SearchView.swift`, `Search/SearchItemCommands.swift`, `Flagged/FlaggedItemCommands.swift`, `Shell/WideMail.swift` (564 lines, shared with the Mac) and `Shell/CompactMailStack.swift` (S3), and `Shell/AddressInspectorToolbarItem.swift` (Decision 10). flags-and-cross-media.md edits most of them. PR 8 was dropped, so the reader and `SceneNavigator` rows are S2 and S3 only.
 
 ## Background from the rearchitecture
 
@@ -473,27 +617,50 @@ What the Studio pass and the device checklist take from the Wave 2 and 3 scope d
 
 > **Erratum (2026-10-16):** Session 1's scope doc, answers and device checklist are not files a later session can be handed. Session 2 reads the answers under this plan's decisions, the PR list in its Progress table, and the device checklist from the `needs-verification` issues its Status lines link (00-working-agreements.md, "Working from the repo"). If Session 1 did not record them there, ask the maintainer for them first.
 
+> **Erratum (2026-12-04):** The brief above is stale: FU-12 belongs to Session 3, and #2263 has no `needs-verification` label. Paste this instead: "Run Session 2 of duo-support.md (read with 00-working-agreements.md from `docs/1.x/post-wave-3/`) on current `stage`; the maintainer's Duo arrived on 2026-12-04. Start from 'Session 2 after the hold': record the device's iOS version and build, then give the maintainer the day-one rows and then the rest of the checklist on the current TestFlight build, as one pass. Beside the pass, fix what reproduces on the simulator, bugs first. File one issue per device finding and close each issue its row passes. After the pass, ask Decisions 10 and 11 (with Decision 11's erratum) and ipad-layout-and-keyboard.md's PR A decision 2 in one batch. Leave FU-12 to Session 3."
+
 **Rigs:** the Mac Studio (the Duo simulator, Device Hub, the stage-credential helper); the Mac mini for soaks and iPad and iPhone simulators; CI; the maintainer's Duo from about 2026-10-23.
 
 > **Erratum (2026-10-25):** The maintainer's Duo arrives in December 2026 at the earliest; it is back-ordered.
+
+> **Erratum (2026-12-04):** The maintainer's Duo arrived on 2026-12-04. Duo simulators are on the Studio, the Mini and a MacBook; record a Mac's Xcode and runtimes before its first run. The Studio is unavailable until further notice (2026-12-04), so simulator work and FU-1 run on the Mini.
 
 ## Risks and checks
 
 1. **The simulator is not the device**, and every number in the spec is a simulator reading. Check: Session 2 on hardware, starting with the inner display's point size.
 2. **R1 is live on a Duo the day it merges.** Check: each PR's Studio run before merge, and Session 2 part b.
 3. **CI could stop compiling Duo code.** If `latest-stable` ever resolves to 27.0, or apple-ci-and-build-config.md pins 27.0, the guard turns false and the shipped app loses every Duo fix and runs boxed in on both displays. Check: PR 2's tripwire, and the leg selects its Xcode by path.
+
+   > **Erratum (2026-12-04):** The legs no longer pick their Xcode by path: CI selects 27.2 GA, and `.github/scripts/resolve-sim-destination.sh` picks each leg's runtime and device. PR 2's tripwire (`FoldAPICompiledTests`, in both iOS legs) is the check.
+
 4. **The probe may find no 27.1 runtime** (the image lists none). Check: PR 1's stop rule.
 5. **App Store acceptance of a beta-Xcode build is unverified.** Check: apple-ci-and-build-config.md owns it; this plan only needs 27.1 or later.
+
+   > **Erratum (2026-12-04):** Risks 4 and 5 are moot: the 27.1 runtime was on the image (PR 1's erratum), and the uploads build with Xcode 27.2 GA.
+
 6. **The 27.1 SDK reportedly zeroes default view margins** on every iPhone (press, unverified). Check: Session 1 compares one ordinary-iPhone screen against a 27.0 build and files an issue if something moved. Done 2026-10-29 (the Studio pass's Status bullets): nothing moved on an iPhone 17 simulator, but its iOS 27.0 runtime is the newest any ordinary-iPhone simulator has, so the comparison is repeated on the first newer one.
+
+   > **Erratum (2026-12-04):** CI now runs an ordinary-iPhone simulator on iOS 27.2, so the repeat can run there.
+
 7. **iPad changes ride along.** PR 3 (per-window width), PR 7 (compose sheet), PR 8, and Session 2's overlay and sheet placement change iPad because the spec chooses by window shape, not device. Check: each fragment says so, and each PR verifies iPad.
+
+   > **Erratum (2026-12-04):** PR 8 was dropped.
+
 8. **R1 is larger than ten days.** Check: the priority order and the R1 cut; the rest moves to R2 without harm.
 9. **Hotspot collisions.** Check: the table; one open PR per file.
 10. **Source scans.** ReaderColumnFloor, ColumnToolbarOccupants and SidebarToggleRemoval read `SplitShell.swift`; ReaderColumnFloor also reads `SignedInRootView.swift`; ComposeWindowSlot and SceneAppearance read `ComposeWindowScene.swift`; CompactBrandMark reads `TabShell.swift` and `MessageDetailView.swift`. Any edit needs the maintainer's yes first. Session 3's folder control would change what SidebarToggleRemoval pins.
 
    > **Erratum (2026-10-27):** `SplitRetileWiringSourceScanTests` (#2212) reads `SplitShell.swift` too, slicing its `body` from the first `var body: some View {` to `private func columnHeaderSearchField` and pinning the retile wiring inside it.
 
+   > **Erratum (2026-12-04):** Two more scans, both added before the hold, read these files: `LaptopAddressesWiringSourceScanTests` (`SplitShell.swift`, `WideMail.swift`, `LaptopListPanel.swift`, `AddressListView.swift`) and `ComposeSheetLockSourceScanTests` (`SignedInRootView.swift`, `MessageDetailView+ChordHosts.swift`). `ColumnToolbarOccupants`' anchor moved in #2535. No scan reads `ShellHandOff.swift`.
+
 11. **Studio contention across plans.** ipad-layout-and-keyboard.md, multi-window-and-restore.md, refresh-scheduling.md, mail-navigation-refactors.md, feed-bulk-actions.md and platform-conditionals.md all verify on the Studio's Duo simulator. Check: one Studio GUI session at a time; each session posts before taking the screen and when it is done, and the maintainer settles clashes.
+
+   > **Erratum (2026-12-04):** Duo simulators are now on the Studio, the Mini and a MacBook, and the MacBook's sessions moved the hinge headless (the erratum under "Why"), so the contention is only for runs that need a screen or Device Hub.
+
 12. **A torn-down tree stays writable after a close or open** (`Navigation/TreeGate.swift:37-39`). No write has been seen. Check: watch in the Studio and device passes, including a close with Settings open (inferred trigger).
+
+   > **Erratum (2026-12-04):** `canWrite` is now at `Navigation/TreeGate.swift:47-49`. Still no write seen.
 
 ## Spec map
 
@@ -532,11 +699,16 @@ Every item in the Oct 7 spec doc, and where it lands. "Decided" marks the mainta
 | No Cabalmail animation on size or fold changes 〔.22320〕 | Rule for every PR |
 | Studio test list and hardware list 〔.28652〕〔.30260〕 | Studio pass; device pass |
 
+> **Erratum (2026-12-04):** "Mark read only on an explicit open" has not landed: PR 8 was dropped, so the merge is what meets it.
+
 ## Not in this plan
 
 - **The detached reader window:** detached-reader-window.md, as its own session. No spanned shell is needed, because the spec keeps one split view in every open pose; its entry point follows the spec's gate (regular width, on request, in-place fallback), not a fold input.
 - **CI's Xcode policy for every job, the `apple.yml` comment, `create-sim.sh` and explicit device types for the other legs, and App Store acceptance of beta-Xcode builds:** apple-ci-and-build-config.md (its Decision 2).
 - **#2033, #1988, #1787, #2024, #2032** (iPad width transitions and keyboard commands that a close or open shares): ipad-layout-and-keyboard.md. Bugs there go first; its PR E waits on Decision 10.
+
+  > **Erratum (2026-12-04):** ipad-layout-and-keyboard.md's PR E finished without Decision 10. Its PRs C, D and F have not started (#2004, #2014, #2024, #2026 and #2027 are open), and its PR A decision 2 (Select mode's entry with a message open) is unanswered, so Session 2 asks it with Decisions 10 and 11.
+
 - **List place across a close or open** (#2030, #2042, filter and search lists, rows past 250) and keeping the list model alive (declined): multi-window-and-restore.md and sqlite-mail-store.md. A rebuilt list must not drop a just-opened message from an Unread filter or re-run a search 〔row .23386〕〔row .24786〕; those plans own it. This plan reports device evidence.
 - **FU-1 and the other platform-conditional follow-ups:** platform-conditionals.md. FU-12 stays here, in Session 3.
 - **Non-Duo live checks and the `SoakBig` fixture:** live-verification.md. Every Duo check lives here.
