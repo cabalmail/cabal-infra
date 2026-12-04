@@ -58,6 +58,24 @@ extension View {
     func verticalBarsOnceShown() -> some View {
         modifier(VerticalBarsOnceShownModifier())
     }
+
+    /// Keeps the bars of the navigation container this is the root of
+    /// horizontal for good (iOS 27.1 `toolbarVerticalBehavior(.disabled)`).
+    /// Apply it to the root content inside the container's `NavigationStack`,
+    /// beside its `.toolbar`: a stack takes the setting from its top-most
+    /// view.
+    ///
+    /// For a navigation stack that floats over the window rather than being
+    /// one of its columns, such as the split's folder panel
+    /// (`FolderPanelStack`). The window's bars going vertical put one of
+    /// those in a strip of its own, down its own trailing edge, with its
+    /// icon items in the strip and its content inset by the strip's width:
+    /// on iPhone Duo's inner display, 84 pt of the folder panel's 320
+    /// (2026-12-04, from the device). A no-op without a strip, and on every
+    /// other platform and SDK.
+    func barsStayHorizontal() -> some View {
+        modifier(BarsStayHorizontalModifier())
+    }
 }
 
 #if os(iOS) && canImport(SwiftUICore, _version: 8.0.85)
@@ -85,6 +103,16 @@ private struct VerticalBarsOnceShownModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 27.1, *) {
             content.modifier(VerticalBarsOnceShown())
+        } else {
+            content
+        }
+    }
+}
+
+private struct BarsStayHorizontalModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 27.1, *) {
+            content.toolbarVerticalBehavior(.disabled)
         } else {
             content
         }
@@ -135,6 +163,13 @@ private struct StripCompressionModifier: ViewModifier {
 
 /// No strip to hold back on this SDK or platform.
 private struct VerticalBarsOnceShownModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+    }
+}
+
+/// No strip to keep the bars out of on this SDK or platform.
+private struct BarsStayHorizontalModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
     }

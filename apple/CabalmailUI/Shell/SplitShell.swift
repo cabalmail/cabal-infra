@@ -368,8 +368,14 @@ extension SplitShell {
     /// folder-pick auto-dismiss so every path moves the panel the same way.
     private var folderPanelAnimation: Animation { .snappy(duration: 0.28) }
 
-    /// Fixed panel width, matching the split view's own sidebar column.
-    private var folderPanelWidth: CGFloat { 320 }
+    /// The panel's width: the leading page, out to the crease's keep-out,
+    /// where a division runs top to bottom through the split, and the split
+    /// view's own sidebar width everywhere else (`FolderPanelWidth`). From
+    /// the division, never the fold, so a fold leaves an open panel where it
+    /// is.
+    private var folderPanelWidth: CGFloat {
+        FolderPanelWidth.width(split: splitFrame, division: foldDivision)
+    }
 
     @ViewBuilder
     var folderPanelOverlay: some View {
@@ -385,11 +391,13 @@ extension SplitShell {
                     .accessibilityLabel("Dismiss folder list")
                     .accessibilityAddTraits(.isButton)
             }
-            // Its own NavigationStack: the sidebar hangs a navigation title
+            // Its own navigation stack: the sidebar hangs a navigation title
             // (the Cabalmail mark stands in for it), which needs a navigation
             // container now that the view no longer lives in the split's
-            // sidebar column.
-            NavigationStack {
+            // sidebar column. Its bars stay horizontal, so where the window's
+            // go vertical the panel takes no side strip of its own out of its
+            // width (`FolderPanelStack`).
+            FolderPanelStack {
                 mail.sidebar(titleMarkSize: 102, header: { EmptyView() })
                     // Settings, evicted from the message-list column's bar
                     // where a fifth occupant overflowed it on iPadOS 27
@@ -412,11 +420,11 @@ extension SplitShell {
                 .frame(width: folderPanelWidth)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
                 .shadow(color: .black.opacity(0.25), radius: 18, x: 4, y: 0)
-                .padding(.vertical, 10)
+                .padding(.vertical, FolderPanelWidth.margin)
                 // Below a laptop fold, where the folders open over the list's
                 // panel rather than across the upright half.
                 .padding(.top, laptopPanelTop)
-                .padding(.leading, 10)
+                .padding(.leading, FolderPanelWidth.margin)
                 .offset(x: folderPanelPresented ? 0 : -(folderPanelWidth + 60))
                 .accessibilityHidden(!folderPanelPresented)
         }

@@ -1373,6 +1373,23 @@ measured outside the addresses inspector, which narrows the split in a
 wide window without making it tall. A window wider than tall tiles as
 before.
 
+**The folder panel: `Shell/Columns/FolderPanelWidth.swift`.** The folder
+list floats over the split's leading edge (`SplitShell`'s folder panel).
+Where a division runs top to bottom through the split, the Duo's inner
+display in a window wider than tall, the panel takes the leading page:
+from its 10 pt margin out to the start of the crease's keep-out
+(`CreaseClearance.keepOut`), 421.5 pt (x 10 to 431.5) in the 867 pt
+split, and 337.5 pt (from x 94) with the side strip on the leading side.
+It reads the division whether or not it is active (`\.foldDivision`), so
+it is as wide lying flat as in book pose and a fold leaves an open panel
+where it is, and it ends where the keep-out starts, so in book pose
+nothing in it comes within 44 pt of the crease. It is never narrower
+than 320 pt, the width it keeps everywhere else: every iPad window, and
+the Duo open upright and in laptop pose, where the division runs side to
+side. The panel is a navigation stack of its own (`FolderPanelStack`),
+and its bars stay horizontal (see the side strip, below), so its content
+takes the whole width.
+
 **Laptop pose: `Shell/Columns/LaptopPanel.swift`.** With a horizontal
 fold across a tall window, in Mail and Feeds alike, the split hides the
 list column and the reader its navigation bar, and the message ends
@@ -1548,6 +1565,20 @@ The status banners drop the lift that clears the phone's tab bar there too
 (`StatusBannerPlacement.bottomInset(in:barsAreVertical:)`): the bar is in
 the strip, so nothing holds the window's bottom band.
 
+**A floating stack takes a strip of its own.** The split's columns keep
+horizontal bars except the last, whose bar is the window's strip, but a
+navigation stack floating over the window, rather than being one of its
+columns, inherits the window's vertical bars and lays out a strip of its
+own down its own trailing edge: its icon items move into it, an item drawn
+as a custom view stays in a bar at the top, and its content is inset by
+the strip's width. The folder panel lost 84 pt of its 320 that way on the
+device (2026-12-04), so its stack (`FolderPanelStack`) keeps its bars
+horizontal for good (`barsStayHorizontal()`, iOS 27.1
+`toolbarVerticalBehavior(.disabled)` on the stack's root, which a stack
+takes the setting from). The setting stays in that stack: the window's
+strip and a neighbouring stack's keep theirs, which `FolderPanelStackTests`
+checks on the Duo leg's closed display.
+
 **The reader's actions in the strip.** While the bars are vertical the mail
 reader's actions are five separate system bottom-bar items
 (`ReaderToolbarPolicy.Placement.bottomItems`): Reply or Edit Draft, Read,
@@ -1623,11 +1654,16 @@ reader's web view:
   line, so its form starts past the keep-out (`startsPastCrease()`,
   `Shell/Columns/CreaseLeadingInset.swift`, from its own place in the
   window); its Cancel and Send are in the strip at the outer edge (#2262).
+- The floating folder panel ends where the keep-out starts
+  (`FolderPanelWidth`), so its rows, header row and gear need no
+  clearance of their own. It reads the division rather than the fold, so
+  it is the same width lying flat.
 
 With the addresses inspector open the list ends short of the crease and
 the reader runs across it, so neither column is inset (Decision 10 in the
 plan). Laptop pose, a flat or closed Duo and every other device have no
-vertical fold, and every rule answers zero or false.
+vertical fold, and every rule here but the folder panel's answers zero or
+false.
 
 ### Extension-shared values: the `CabalmailShared` module
 
