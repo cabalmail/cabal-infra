@@ -1566,18 +1566,23 @@ The status banners drop the lift that clears the phone's tab bar there too
 the strip, so nothing holds the window's bottom band.
 
 **A floating stack takes a strip of its own.** The split's columns keep
-horizontal bars except the last, whose bar is the window's strip, but a
-navigation stack floating over the window, rather than being one of its
-columns, inherits the window's vertical bars and lays out a strip of its
-own down its own trailing edge: its icon items move into it, an item drawn
-as a custom view stays in a bar at the top, and its content is inset by
-the strip's width. The folder panel lost 84 pt of its 320 that way on the
-device (2026-12-04), so its stack (`FolderPanelStack`) keeps its bars
-horizontal for good (`barsStayHorizontal()`, iOS 27.1
-`toolbarVerticalBehavior(.disabled)` on the stack's root, which a stack
-takes the setting from). The setting stays in that stack: the window's
-strip and a neighbouring stack's keep theirs, which `FolderPanelStackTests`
-checks on the Duo leg's closed display.
+horizontal bars except the last, whose bar is the window's strip, but on
+the inner display a navigation stack floating over the window, rather than
+being one of its columns, inherited the window's vertical bars and laid out
+a strip of its own down its own trailing edge: its icon items moved into
+it, an item drawn as a custom view stayed in a bar at the top, and its
+content was inset by the strip's width. The folder panel lost 84 pt of its
+320 that way on the device (2026-12-04), so its stack (`FolderPanelStack`)
+keeps its bars horizontal (`barsStayHorizontal()`, iOS 27.1
+`toolbarVerticalBehavior(.disabled)` on the stack's root: a stack takes the
+setting from its top-most view, which is the root while nothing is pushed,
+so a view pushed onto the panel would need it too). The closed outer
+display, where CI's Duo leg sits, puts the window's bars in a strip but
+gives a floating stack none of its own (CI, 2026-12-04), so there
+`FolderPanelStackTests` shows only that the setting stays in the panel's
+stack, the window keeping its strip and a neighbouring stack unchanged.
+That the setting takes the panel's strip away is for the inner display:
+the device, or an opened Duo simulator running the same test.
 
 **The reader's actions in the strip.** While the bars are vertical the mail
 reader's actions are five separate system bottom-bar items

@@ -59,11 +59,11 @@ extension View {
         modifier(VerticalBarsOnceShownModifier())
     }
 
-    /// Keeps the bars of the navigation container this is the root of
-    /// horizontal for good (iOS 27.1 `toolbarVerticalBehavior(.disabled)`).
-    /// Apply it to the root content inside the container's `NavigationStack`,
-    /// beside its `.toolbar`: a stack takes the setting from its top-most
-    /// view.
+    /// Keeps the bars of the navigation stack this is the root of horizontal
+    /// (iOS 27.1 `toolbarVerticalBehavior(.disabled)`) while it is the
+    /// stack's top-most view. Apply it to the root content inside the
+    /// `NavigationStack`, beside its `.toolbar`: a stack takes the setting
+    /// from its top-most view, so a view pushed onto it needs this too.
     ///
     /// For a navigation stack that floats over the window rather than being
     /// one of its columns, such as the split's folder panel

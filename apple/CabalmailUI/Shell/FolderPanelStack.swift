@@ -16,9 +16,15 @@ import SwiftUI
 /// for, keeps a horizontal bar there, as Apple's split view does for every
 /// column but the last.
 ///
+/// The setting is on the root, which a stack takes it from while nothing is
+/// pushed; the panel pushes nothing. A view pushed onto it would need
+/// `barsStayHorizontal()` too.
+///
 /// A type of its own so the iOS-hosted suite hosts this same container
-/// (`FolderPanelStackTests`), on the Duo leg's closed display, where the
-/// window's bars are vertical.
+/// (`FolderPanelStackTests`). On the Duo leg's closed display the window's
+/// bars are vertical but a floating stack takes no strip of its own, so
+/// there the test shows only that the setting stays in this stack; the strip
+/// it takes away is the inner display's.
 struct FolderPanelStack<Root: View>: View {
     @ViewBuilder let root: () -> Root
 

@@ -356,8 +356,10 @@ struct SplitShell: View {
 /// previous attempt here, `SplitOverlayConfigurator`) composes the sidebar
 /// BESIDE the supplementary column over the detail — the list still moves. So
 /// the split's sidebar column is pinned collapsed and the folder list floats
-/// here instead: a fixed-width panel slid in from the leading edge over the
-/// list, with a dimming scrim that dismisses on tap.
+/// here instead: a panel slid in from the leading edge over the list, as
+/// wide as `FolderPanelWidth` says (the sidebar's 320 pt, or the leading page
+/// where a division runs top to bottom), with a dimming scrim that dismisses
+/// on tap.
 ///
 /// The panel stays MOUNTED while closed (slid offscreen, not removed) so
 /// `FolderListView` loads folders at launch and drives the INBOX landing /
