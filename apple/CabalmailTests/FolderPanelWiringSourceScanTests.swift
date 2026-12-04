@@ -4,16 +4,21 @@ import XCTest
 // `#if os(iOS)`, so nothing in this target compiles it; this reads the
 // source, in the shape the other `*SourceScanTests` set.
 //
-// Two things the pure rules can't hold by themselves:
+// Three things the pure rules can't hold by themselves:
 //
-//   - the panel lives in `FolderPanelStack`, whose bars stay horizontal. A
-//     bare `NavigationStack` there takes a side strip of its own wherever
-//     the window's bars go vertical, iPhone Duo's inner display in a window
-//     wider than tall, and the folder list loses the strip's 84 pt of the
-//     panel's width (seen on the device, 2026-12-04). The Duo leg hosts the
-//     stack itself (`FolderPanelStackTests`); this holds the shell to it.
+//   - the panel lives in `FolderPanelStack`, whose bars stay horizontal. On
+//     iPhone Duo's inner display, in a window wider than tall, a bare
+//     `NavigationStack` there takes a side strip of its own, and the folder
+//     list loses the strip's 84 pt of the panel's width (seen on the device,
+//     2026-12-04). The closed display, where CI's Duo leg sits, gives a
+//     floating stack no strip, so `FolderPanelStackTests` shows there only
+//     that the setting stays in the panel's stack, and no CI leg would see
+//     the strip come back: this scan is what holds the shell and the stack.
 //   - the width reads the window's division, never its fold
 //     (`FolderPanelWidth`), so a fold leaves an open panel where it is.
+//   - closed, the panel slides by `FolderPanelWidth.closedOffset`
+//     (`folderPanelOffset`), off the window's leading edge rather than the
+//     split's, so a side strip on the leading side has none of it over it.
 final class FolderPanelWiringSourceScanTests: XCTestCase {
     private static let shellPath = "CabalmailUI/Shell/SplitShell.swift"
     private static let stackPath = "CabalmailUI/Shell/FolderPanelStack.swift"
@@ -36,8 +41,10 @@ final class FolderPanelWiringSourceScanTests: XCTestCase {
     }
 
     /// The setting has to sit on the root inside the stack's braces. On the
-    /// stack itself the stack doesn't read it, and nothing but the Duo leg
-    /// would notice.
+    /// stack itself the stack doesn't read it, and no CI leg would notice:
+    /// the Duo leg's closed display gives a floating stack no strip of its
+    /// own, so only the device or an opened Duo simulator would show the
+    /// strip come back.
     func testTheStackDetectorWantsTheSettingInsideTheStack() {
         XCTAssertTrue(Self.rootKeepsBarsHorizontal("NavigationStack {\n    root()\n        .barsStayHorizontal()\n}"))
         XCTAssertFalse(Self.rootKeepsBarsHorizontal("NavigationStack { root() }.barsStayHorizontal()"))

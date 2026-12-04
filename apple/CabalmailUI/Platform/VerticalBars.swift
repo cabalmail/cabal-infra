@@ -67,12 +67,13 @@ extension View {
     ///
     /// For a navigation stack that floats over the window rather than being
     /// one of its columns, such as the split's folder panel
-    /// (`FolderPanelStack`). The window's bars going vertical put one of
-    /// those in a strip of its own, down its own trailing edge, with its
-    /// icon items in the strip and its content inset by the strip's width:
-    /// on iPhone Duo's inner display, 84 pt of the folder panel's 320
-    /// (2026-12-04, from the device). A no-op without a strip, and on every
-    /// other platform and SDK.
+    /// (`FolderPanelStack`). On iPhone Duo's inner display the window's bars
+    /// going vertical put one of those in a strip of its own, down its own
+    /// trailing edge, with its icon items in the strip and its content inset
+    /// by the strip's width: 84 pt of the folder panel's 320 (2026-12-04,
+    /// from the device). The closed display's vertical bars give a floating
+    /// stack no strip (CI, 2026-12-04). A no-op without a strip, and on
+    /// every other platform and SDK.
     func barsStayHorizontal() -> some View {
         modifier(BarsStayHorizontalModifier())
     }
