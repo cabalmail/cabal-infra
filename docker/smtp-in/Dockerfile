@@ -6,7 +6,7 @@
 # AL2023, so --with-spf enables OpenDMARC's internal SPF implementation
 # (consumed via SPFSelfValidate in opendmarc.conf). Phase 1 of
 # docs/0.10.x/inbound-auth-verification-plan.md.
-FROM amazonlinux:2023@sha256:9cf762f5099b606bcd851391317af7cd75b11363c4816ebcb5e91292dd5736a7 AS opendmarc-build
+FROM amazonlinux:2023@sha256:edd3297df7d444ab9a7896b763d5305d4bab57d2fb3943e831c1713b97d32d9d AS opendmarc-build
 
 # AL2023 pins $releasever to the base image's own release snapshot, so
 # dnf here only ever sees the package set frozen at base-image build
@@ -40,7 +40,7 @@ RUN curl -fsSL -o /tmp/opendmarc.tar.gz \
     && make DESTDIR=/stage install
 
 # ── Runtime stage ─────────────────────────────────────────────────────
-FROM amazonlinux:2023@sha256:9cf762f5099b606bcd851391317af7cd75b11363c4816ebcb5e91292dd5736a7
+FROM amazonlinux:2023@sha256:edd3297df7d444ab9a7896b763d5305d4bab57d2fb3943e831c1713b97d32d9d
 
 # System packages. opendkim runs in verify-only mode as the first
 # inbound-auth milter; sendmail-milter provides the libmilter shared
@@ -69,6 +69,11 @@ RUN echo latest > /etc/dnf/vars/releasever \
     # real TLS_CERT/TLS_KEY under different filenames, so this baked-in
     # key is unused and would flag as a leaked private key.
     && rm -f /etc/pki/tls/private/sendmail.key /etc/pki/tls/certs/sendmail.pem
+
+# Hybrid post-quantum key exchange: lead the system OpenSSL group list
+# with X25519MLKEM768 (see the script for why it is done this way).
+COPY shared/enable-hybrid-kex.sh           /tmp/enable-hybrid-kex.sh
+RUN /tmp/enable-hybrid-kex.sh && rm /tmp/enable-hybrid-kex.sh
 
 # OpenDMARC binary + library from the builder stage (opendmarc-check and
 # the perl reporting tools are deliberately not copied), plus a service

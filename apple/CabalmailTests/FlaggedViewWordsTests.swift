@@ -23,7 +23,7 @@ final class FlaggedViewWordsTests: XCTestCase {
         XCTAssertFalse(pill.rows.contains { $0.option == .clear }, "Any flag is the way back")
         XCTAssertEqual(pill.rows.filter(\.isOn).map(\.label), ["Any flag"])
         XCTAssertEqual(pill.label, "Any flag")
-        XCTAssertTrue(pill.isOn, "the view is always narrowed to something")
+        XCTAssertFalse(pill.isOn, "Any flag is the view's own default, so the pill is unlit on it")
         XCTAssertEqual(pill.count, 14)
     }
 
@@ -32,6 +32,7 @@ final class FlaggedViewWordsTests: XCTestCase {
             FlagFilterMenuPolicy.flaggedViewPill(palette: [later, work], current: .slot(work.slot), count: nil)
         )
         XCTAssertEqual(picked.label, "Work")
+        XCTAssertTrue(picked.isOn, "a pick narrows the view, so the pill is lit")
         XCTAssertEqual(picked.rows.filter(\.isOn).map(\.label), ["Work"])
         XCTAssertNil(picked.count)
 

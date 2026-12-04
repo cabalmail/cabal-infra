@@ -253,6 +253,27 @@ class DispatchPlatformTests(unittest.TestCase):
         self.assertTrue(by_token[MAC_ROW['device_token']][4])
         self.assertEqual(len(_FakeFcm.instances[0].sends), 1)
 
+    def test_alert_capable_mac_row_gets_the_alert_form(self):
+        _configure_apns()
+        capable = dict(MAC_ROW, device_token='c' * 64, alert_capable=True)
+        ROWS.extend([MAC_ROW, capable])
+        _run_handler()
+        by_token = {send[0]: send for send in _FakeApns.instances[0].sends}
+        silent, alert = by_token[MAC_ROW['device_token']], by_token[capable['device_token']]
+        self.assertTrue(silent[4])
+        self.assertEqual(silent[2]['aps'], {'content-available': 1})
+        self.assertFalse(alert[4])
+        self.assertEqual(alert[2]['aps']['mutable-content'], 1)
+        self.assertEqual(alert[2]['aps']['alert'], 'New mail')
+        self.assertEqual(alert[2]['msgRef'], silent[2]['msgRef'])
+
+    def test_only_a_true_alert_capable_mark_selects_the_alert_form(self):
+        _configure_apns()
+        for index, mark in enumerate((False, 'true', 1, None)):
+            ROWS.append(dict(MAC_ROW, device_token=f'{index}' * 64, alert_capable=mark))
+        _run_handler()
+        self.assertEqual([send[4] for send in _FakeApns.instances[0].sends], [True] * 4)
+
     def test_fcm_data_values_are_all_strings(self):
         _configure_fcm()
         ROWS.append(ANDROID_ROW)

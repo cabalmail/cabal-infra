@@ -56,7 +56,7 @@ enum RequestReplayRows {
         }
     }
 
-    static let api: [ApiRow] = mailWrites + accountWrites + adminWrites + feedWrites + reads
+    static let api: [ApiRow] = mailWrites + accountWrites + adminWrites + agentWrites + feedWrites + reads
 
     private static let mailWrites: [ApiRow] = [
         ApiRow("set_flag", .sentAgain) {
@@ -143,6 +143,17 @@ enum RequestReplayRows {
         },
     ]
 
+    private static let agentWrites: [ApiRow] = [
+        ApiRow("set_agent_access", .sentAgain) { try await $0.setAgentAccess(enabled: true) },
+        ApiRow("update_agent", .sentAgain) {
+            _ = try await $0.updateAgent(id: "0123456789abcdef", label: "n", access: .readOnly, folders: nil)
+        },
+        ApiRow("revoke_agent", .sentOnce) { try await $0.revokeAgent(id: "oauth-c") },
+        ApiRow("new_agent_grant", .sentOnce) {
+            _ = try await $0.mintAgentToken(label: "n", access: .readOnly, expiresInDays: 90)
+        },
+    ]
+
     private static let feedWrites: [ApiRow] = [
         ApiRow("rss_subscribe", .sentOnce) { _ = try await $0.subscribe(url: "https://x.example/feed", folderId: nil) },
         ApiRow("rss_unsubscribe", .sentOnce) { _ = try await $0.unsubscribe(subscriptionId: "s") },
@@ -197,6 +208,7 @@ enum RequestReplayRows {
         ApiRow("get_preferences", .sentAgain) { _ = try await $0.fetchSyncedSettings() },
         ApiRow("get_nav_state", .sentAgain) { _ = try await $0.loadNavState() },
         ApiRow("get_rules", .sentAgain) { _ = try await $0.listRules() },
+        ApiRow("get_agent_access", .sentAgain) { _ = try await $0.getAgentAccess() },
         ApiRow("rss_list_subscriptions", .sentAgain) { _ = try await $0.listSubscriptions() },
         ApiRow("rss_list_items", .sentAgain) {
             _ = try await $0.listItems(scope: .all, filter: .all, order: .newest, limit: 10, cursor: nil)

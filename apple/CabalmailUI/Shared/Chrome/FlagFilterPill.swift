@@ -2,9 +2,9 @@ import SwiftUI
 import CabalmailKit
 
 /// The Flagged pill of a list bar while it is a menu
-/// (`FlagFilterMenuPolicy`): the same face as `FilterPill`, and a tap or a
-/// click opens the flags to filter by. No chevron; the pill looks as the
-/// plain one beside it does.
+/// (`FlagFilterMenuPolicy`): the same face as `FilterPill`, with a flag
+/// glyph and a trailing chevron that says a tap or a click opens the flags
+/// to filter by rather than toggling.
 ///
 /// The rows that can be checked are `Toggle`s, so the mark is the menu's
 /// own (#1367); Clear filter is an action, so it is a `Button`. Not a
@@ -30,15 +30,18 @@ struct FlagFilterPill: View {
                 }
             }
         } label: {
-            FilterPillFace(label: pill.label, isOn: pill.isOn, count: pill.count, reservedCount: pill.reservedCount)
-                // The padding and the unlit wash draw nothing; without a
-                // shape of its own only the text would take the tap.
-                .contentShape(Rectangle())
+            FilterPillFace(
+                label: pill.label, isOn: pill.isOn, count: pill.count, reservedCount: pill.reservedCount,
+                systemImage: FilterPillGlyph.flagged, opensMenu: true
+            )
+            // The unlit face is an outline; without a shape of its own
+            // only the glyphs would take the tap.
+            .contentShape(Capsule())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        // No chevron. On macOS the plain style draws none whatever this
-        // says; it is said for the platforms whose default is not ours.
+        // The face draws its own chevron (`FilterPillFace.opensMenu`), so
+        // the system's is hidden on the platforms whose default shows one.
         .menuIndicator(.hidden)
         // The face keeps its own line (`FilterPillFace`) and this keeps
         // the menu's: either alone holds the label on one line.

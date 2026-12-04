@@ -118,6 +118,10 @@ the transport sends a second copy; "Once" means it doesn't.
 | `PUT /disable_user` | `disableUser` | Disables a disabled user, which Cognito accepts; 200. | Again | `disable_user/function.py:17` |
 | `DELETE /delete_user` | `deleteUser` | The user is gone: Cognito finds no such user, and the Lambda answers 500 for the delete the first copy made. | Once | `delete_user/function.py:39` |
 | `PUT /set_user_domain_access` | `setUserDomainAccess` | Writes the same grant row, or deletes one already gone; same end state. | Again | `set_user_domain_access/function.py:67`, `:69` |
+| `POST /set_agent_access` | `setAgentAccess` | Writes the same switch value to the settings row; same end state. | Again | `set_agent_access/function.py:26` |
+| `POST /update_agent` | `updateAgent` | Sets the same name and level on the same grant or OAuth row; 200 with the same agent. | Again | `update_agent/function.py:84`, `:103` |
+| `POST /revoke_agent` | `revokeAgent` | A token's grant is already stamped: 200 with nothing written. An OAuth agent's row is stamped again with a later `revoked_before`, and any session it has seen since moves to `revoked_sessions`, so a second copy would also cut off a sign-in the user made in between. | Once | `revoke_agent/function.py:59`, `:71-95` |
+| `POST /new_agent_grant` | `mintAgentToken` | Mints and stores a second token, which nobody is shown, and uses up one of the ten live slots. | Once | `new_agent_grant/function.py:53-75` |
 | `POST /push_register` | `registerPushDevice` | The same upsert. | Again | `push_register/function.py:201` |
 | `POST /push_deregister` | `deregisterPushDevice` | Deletes a row already gone, which the Lambda answers as success. | Again | `push_deregister/function.py:4`, `:44` |
 | `POST /push_envelope` | `fetchPushEnvelope` | A read sent as POST: read-only IMAP, a cache fill. | Again | `push_envelope/function.py:107` |
@@ -136,8 +140,8 @@ The rows marked Once whose second copy only answers a misleading error
 `/delete_user`, `/rss_delete_folder`) could be sent again if the call site learned that its
 request had been replayed and read that error as "the first copy landed".
 Nothing tells it today. The other Once rows (`/empty_trash`,
-`/rss_subscribe`, `/rss_unsubscribe`, `/rss_new_folder`,
-`/rss_opml_import`) are not candidates: their second copy can do work of its
+`/revoke_agent`, `/new_agent_grant`, `/rss_subscribe`, `/rss_unsubscribe`,
+`/rss_new_folder`, `/rss_opml_import`) are not candidates: their second copy can do work of its
 own. Of two overlapping `/rss_unsubscribe` copies, the one that answers 404
 has already cleared the caller's read state for the feed, which matters if
 the feed was re-subscribed in between; a copy that arrives after the first

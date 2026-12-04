@@ -52,6 +52,14 @@ final class ConfigurationSignUpFlagsTests: XCTestCase {
         XCTAssertNil(try Self.decode(flags: #""operator_name": 7,"#).operatorName)
     }
 
+    /// The Agents settings screen shows claude.ai's OAuth client ID when the
+    /// file carries one; an older file or an empty value leave it out.
+    func testTheMcpClientIdIsReadWhenPresent() throws {
+        XCTAssertEqual(try Self.decode(flags: #""mcp_client_id": "abc123","#).mcpClientId, "abc123")
+        XCTAssertNil(try Self.decode(flags: "").mcpClientId)
+        XCTAssertNil(try Self.decode(flags: #""mcp_client_id": "","#).mcpClientId)
+    }
+
     /// `ConfigurationCache` stores the encoded struct, so the flags have to
     /// come back from it.
     func testTheFlagsSurviveTheCacheRoundTrip() throws {
@@ -62,7 +70,8 @@ final class ConfigurationSignUpFlagsTests: XCTestCase {
             cognito: .init(region: "us-east-1", userPoolId: "p", clientId: "c"),
             invitationRequired: true,
             smsEnabled: false,
-            operatorName: "Example Operator LLC"
+            operatorName: "Example Operator LLC",
+            mcpClientId: "abc123"
         )
         let decoded = try JSONDecoder().decode(Configuration.self, from: JSONEncoder().encode(config))
         XCTAssertEqual(decoded, config)

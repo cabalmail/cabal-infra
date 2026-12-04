@@ -70,6 +70,18 @@ final class SQLiteDatabase {
     /// The write-failure switches this connection answers to.
     let faults = SQLiteFaultProbe()
     #endif
+    /// SQLite's primary result code for the last statement that failed on
+    /// this connection, until someone takes it. The error thrown says the
+    /// same in words; this is for an owner that has to tell a damaged file
+    /// (`SQLITE_CORRUPT`, `SQLITE_NOTADB`) from one that is busy, full or
+    /// out of reach, which `MailStore` does before it deletes one.
+    private var failureCode: Int32?
+
+    /// The code of the last failed statement, once.
+    func takeFailureCode() -> Int32? {
+        defer { failureCode = nil }
+        return failureCode
+    }
 
     /// How long a statement waits for a lock another connection holds
     /// before it fails as busy, unless whoever opens the file says otherwise.
@@ -144,7 +156,7 @@ final class SQLiteDatabase {
             let status = sqlite3_step(statement)
             if status == SQLITE_DONE { break }
             guard status == SQLITE_ROW else {
-                throw Self.failure(status, String(cString: sqlite3_errmsg(handle)))
+                throw failed(status, String(cString: sqlite3_errmsg(handle)))
             }
             result.append(Row(values: (0..<columns).map { Self.value(of: statement, column: Int32($0)) }))
         }
@@ -188,7 +200,7 @@ final class SQLiteDatabase {
             case .null: status = sqlite3_bind_null(statement, index)
             }
             guard status == SQLITE_OK else {
-                throw Self.failure(status, String(cString: sqlite3_errmsg(handle)))
+                throw failed(status, String(cString: sqlite3_errmsg(handle)))
             }
         }
     }
@@ -238,9 +250,26 @@ final class SQLiteDatabase {
         .storage("SQLite error \(code): \(message)")
     }
 
+    /// `failure(_:_:)` for a statement of this connection, which also keeps
+    /// the code for `takeFailureCode()`. The low byte: the primary code,
+    /// whether or not extended ones are on.
+    private func failed(_ code: Int32, _ message: String) -> CabalmailError {
+        note(code)
+        return Self.failure(code, message)
+    }
+
+    /// A verdict that the file is damaged is not replaced by what fails
+    /// after it: the `ROLLBACK` that follows such a statement can fail too,
+    /// for want of a transaction SQLite has already ended.
+    private func note(_ code: Int32) {
+        if let failureCode, failureCode == SQLITE_CORRUPT || failureCode == SQLITE_NOTADB { return }
+        failureCode = code & 0xff
+    }
+
     /// The error for a statement SQLite would not compile or run, which in a
     /// debug build is also where a write-failure switch shows.
     private func refusal(_ code: Int32, _ message: String) -> CabalmailError {
+        note(code)
         #if DEBUG
         if let table = faults.takeTripped() {
             // Said in the log as well: a caller may drop the error, and a

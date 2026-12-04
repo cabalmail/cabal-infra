@@ -77,15 +77,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         CabalmailLog.warn("Push", "remote-notification registration failed: \(error)")
     }
 
-    /// Silent-push entry point. The server sends Macs a background push
-    /// (`content-available: 1` plus `msgRef`, no alert) because alert
-    /// pushes could not be enriched: the NSE is killed by usernoted before
-    /// it runs, and `willPresent` — the previous in-app fallback — is only
-    /// called while the app is frontmost. A *running* app (any focus)
-    /// receives the silent push here, fetches the envelope, and posts an
-    /// enriched local notification; macOS's normal foreground rule then
-    /// handles presentation via `willPresent` below. A quit app receives
-    /// nothing — the accepted trade; iOS covers that case.
+    /// Remote-notification entry point: on macOS every push reaches a
+    /// running app here, at any focus state. What happens to each kind is
+    /// `PushRegistrar.handleRemoteNotification`'s to say; a quit app is not
+    /// called at all, and only an alert push is shown for it.
     ///
     /// The class is main-actor isolated, so this hops off via `Task` for
     /// the network work; `PushRegistrar` is itself @MainActor.
@@ -93,17 +88,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         _ application: NSApplication,
         didReceiveRemoteNotification userInfo: [String: Any]
     ) {
-        guard let ref = PushMessageRef(userInfo: userInfo) else {
-            CabalmailLog.warn("Push", "silent push without a parseable msgRef; ignored")
-            return
-        }
         Task {
-            if await !PushRegistrar.shared.presentEnrichedNotification(for: ref) {
-                // Enrichment failed (no session, fetch error): degrade to
-                // the generic "New mail" a legacy alert push would have
-                // shown, rather than dropping the notification silently.
-                await PushRegistrar.shared.presentGenericNotification(for: ref)
-            }
+            await PushRegistrar.shared.handleRemoteNotification(userInfo)
         }
     }
 
@@ -166,13 +152,12 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
     /// polling-driven UI already shows the new message, so a banner would
     /// double-notify — play the sound only.
     ///
-    /// No enrichment happens here anymore: macOS only calls `willPresent`
-    /// while the app is frontmost, so the #654 enrich-on-present branch was
-    /// unreachable exactly when it mattered (running but unfocused).
-    /// Enrichment moved to `didReceiveRemoteNotification` above, which fires
-    /// for a running app regardless of focus; what lands here is the enriched
-    /// local notification it posts (or a legacy alert push from an old server
-    /// during rollout, which presents generically).
+    /// No enrichment happens here: macOS only calls `willPresent` while the
+    /// app is frontmost, so the #654 enrich-on-present branch was
+    /// unreachable exactly when it mattered (running but unfocused). What
+    /// lands here on a Mac is an alert push the extension has already
+    /// enriched, or, on a Mac the server sends silent pushes, the local
+    /// notification `PushRegistrar.handleRemoteNotification` posted.
     public nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
@@ -180,7 +165,8 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         #if os(macOS)
         // Active: the UI already shows the mail, so sound only. Inactive:
         // full banner — this is what presents our own local notifications
-        // while the app runs unfocused.
+        // while the app runs unfocused (the system presents an alert push
+        // to an unfocused app without asking).
         let isActive = await MainActor.run { NSApp.isActive }
         return isActive ? [.sound] : [.banner, .sound]
         #else

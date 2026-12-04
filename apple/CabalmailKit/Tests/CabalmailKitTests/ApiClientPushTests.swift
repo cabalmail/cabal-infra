@@ -67,6 +67,30 @@ final class ApiClientPushTests: XCTestCase {
         XCTAssertEqual(payload?["enabled_folders"] as? [String], ["*"])
     }
 
+    /// The Mac's mark that its extension enriches alert pushes: sent as a
+    /// JSON `true` when set and left out otherwise (the first test's count),
+    /// since the Lambda reads its absence as "not capable".
+    func testRegisterPushDeviceSendsAlertCapableOnlyWhenSet() async throws {
+        let http = RecordingHTTPTransport(responses: [(Data("{}".utf8), 200)])
+        let client = URLSessionApiClient(
+            configuration: makeConfiguration(),
+            authService: StubAuthService(),
+            transport: http
+        )
+        try await client.registerPushDevice(PushDeviceRegistration(
+            deviceToken: "ab12cd34",
+            bundleId: "com.cabalmail.CabalmailMac",
+            platform: "macos",
+            appVersion: "1.72.0",
+            locale: "en_US",
+            alertCapable: true
+        ))
+        let requests = await http.requests
+        let payload = try JSONSerialization.jsonObject(with: requests[0].httpBody ?? Data()) as? [String: Any]
+        XCTAssertEqual(payload?["alert_capable"] as? Bool, true)
+        XCTAssertEqual(payload?.count, 6)
+    }
+
     func testDeregisterPushDevicePostsToken() async throws {
         let http = RecordingHTTPTransport(responses: [(Data("{}".utf8), 200)])
         let client = URLSessionApiClient(

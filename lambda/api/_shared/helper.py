@@ -1419,8 +1419,17 @@ def key_exists(bucket, key):
 ENVELOPE_HEADER_FIELDS_KEY = \
     'BODY[HEADER.FIELDS (X-PRIORITY REFERENCES AUTHENTICATION-RESULTS)]'
 
+# The top of the Received chain, for inbound_tls (docs/inbound-tls.md). A
+# partial fetch: only the top two fields are read, and they run to roughly
+# 600 bytes. Dovecot answers a partial request under the key with only the
+# origin octet, so the request and the lookup differ.
+ENVELOPE_RECEIVED_FETCH = 'BODY[HEADER.FIELDS (RECEIVED)]<0.2048>'
+ENVELOPE_RECEIVED_KEY = b'BODY[HEADER.FIELDS (RECEIVED)]<0>'
+ENVELOPE_RECEIVED_LIMIT = 2048
+
 ENVELOPE_FETCH_KEYS = [
-    'ENVELOPE', 'FLAGS', 'BODYSTRUCTURE', ENVELOPE_HEADER_FIELDS_KEY
+    'ENVELOPE', 'FLAGS', 'BODYSTRUCTURE', ENVELOPE_HEADER_FIELDS_KEY,
+    ENVELOPE_RECEIVED_FETCH
 ]
 
 # The keys envelope_dict subscripts rather than .get()s. A fetch response can
@@ -1471,6 +1480,112 @@ def parse_auth_results(headers):
             if match and match.group(1) not in results:
                 results[match.group(1)] = match.group(2).lower()
     return results or None
+
+
+# Hosts that can have written the top two Received fields of a delivery:
+# smtp-in under its MX name, or (before that name existed) any tier under
+# its ECS task hostname, ip-a-b-c-d.ec2.internal in us-east-1 and
+# ip-a-b-c-d.<region>.compute.internal elsewhere.
+_TASK_HOST = r'ip-\d{1,3}(?:-\d{1,3}){3}\.(?:ec2|[a-z0-9-]+\.compute)\.internal'
+_RELAY_HOST_RE = re.compile(rf'^(?:smtp-in\.[a-z0-9.-]+|{_TASK_HOST})$')
+_IMAP_HOST_RE = re.compile(rf'^{_TASK_HOST}$')
+_RECEIVED_FROM_RE = re.compile(r'^from\s+(\S+)', re.IGNORECASE)
+_RECEIVED_BY_RE = re.compile(r'\bby\s+(\S+)', re.IGNORECASE)
+_RECEIVED_WITH_RE = re.compile(r'\bwith\s+(\S+)', re.IGNORECASE)
+_RECEIVED_TLS_RE = re.compile(
+    r'\(version=(\S+)\s+cipher=(\S+)\s+bits=(\d+)\b', re.IGNORECASE)
+_TLS_VERSION_RE = re.compile(r'^(?:TLSv(\d+)(?:\.(\d+))?|SSLv\d+)$')
+_CIPHER_RE = re.compile(r'^[A-Za-z0-9._+-]{1,64}$')
+
+
+def received_inbound_tls(raw):
+    '''The TLS session of the internet hop into smtp-in, as a badge model.
+
+    Returns None when the message did not arrive from the internet through
+    smtp-in (mail between Cabalmail addresses, Sent copies, drafts, anything
+    appended rather than delivered) or its hop cannot be read;
+    {"tls": False, "badge": "plaintext"} for a plain-SMTP hop; and for a
+    TLS hop {"tls": True, "version", "cipher", "bits", "badge"}, where
+    badge is "weak" below TLS 1.3 or 128 bits and None otherwise. Clients
+    render None as no badge, which is not a pass.
+
+    Which hop. Received[0] is imap's record of the relay hop, so its "by"
+    host is an imap task, and Received[1] is the relay's own record of the
+    hop before it, "by" the host Received[0] names as "from". imap's port
+    25 admits only the VPC, so on delivered mail both are ours. The relay
+    is smtp-in when it is not smtp-out: smtp-out has always named itself
+    smtp-out.<control domain>, which the host pattern excludes, while
+    smtp-in used its ECS task hostname until it took
+    smtp-in.<control domain> (confDOMAIN_NAME in in-sendmail.mc).
+
+    What it says. Sendmail appends "(version=... cipher=... bits=...
+    verify=...)" to its Received field when STARTTLS ran; `verify` is left
+    out, since on this hop it describes the sender's client certificate.
+    Sendmail cannot report the key-exchange group, so TLS 1.3 is the best
+    tier it can see: everything "weak" was certainly not post-quantum, and
+    an unbadged TLS 1.3 session may or may not have been.
+
+    raw is the partial ENVELOPE_RECEIVED_FETCH section: bytes, or None for
+    NIL or a missing key. A section that filled the whole partial window
+    may end mid-field, so its last field is not read.
+
+    Mail copied in over IMAP carries whatever chain it was given. The
+    task-hostname pattern keeps ordinary providers' chains out, and the
+    badge only warns, so a chain that did match could only make such a
+    message look worse.
+    '''
+    relay_hop = _delivered_relay_hop(raw)
+    if relay_hop is None:
+        return None
+    tls = _RECEIVED_TLS_RE.search(relay_hop)
+    if tls:
+        return _tls_session(*tls.groups())
+    protocol = _RECEIVED_WITH_RE.search(relay_hop)
+    if protocol and protocol.group(1).upper() in ('SMTP', 'ESMTP', 'ESMTPA'):
+        return {"tls": False, "badge": "plaintext"}
+    return None
+
+
+def _tls_session(version, cipher, bits):
+    '''The badge model for one sendmail TLS clause, or None if its values
+    are not the shape sendmail writes.'''
+    match = _TLS_VERSION_RE.match(version)
+    if not match or not _CIPHER_RE.match(cipher) or len(bits) > 4:
+        return None
+    major, minor = match.groups()
+    modern = major is not None and (int(major), int(minor or 0)) >= (1, 3)
+    return {
+        "tls": True,
+        "version": version,
+        "cipher": cipher,
+        "bits": int(bits),
+        "badge": None if modern and int(bits) >= 128 else "weak",
+    }
+
+
+def _delivered_relay_hop(raw):
+    '''smtp-in's Received field from a partial Received section, unfolded,
+    or None when the top of the chain is not imap receiving from smtp-in
+    (see received_inbound_tls).'''
+    if not raw:
+        return None
+    fields = HeaderParser().parsestr(raw.decode('latin-1')).get_all('Received') or []
+    if len(raw) >= ENVELOPE_RECEIVED_LIMIT:
+        fields = fields[:-1]
+    if len(fields) < 2:
+        return None
+    imap_hop, relay_hop = (' '.join(str(field).split()) for field in fields[:2])
+    relay_from = _RECEIVED_FROM_RE.match(imap_hop)
+    imap_by = _RECEIVED_BY_RE.search(imap_hop)
+    relay_by = _RECEIVED_BY_RE.search(relay_hop)
+    if not (relay_from and imap_by and relay_by):
+        return None
+    relay_host = relay_from.group(1).lower()
+    if (_RELAY_HOST_RE.match(relay_host)
+            and _IMAP_HOST_RE.match(imap_by.group(1).lower())
+            and relay_by.group(1).lower() == relay_host):
+        return relay_hop
+    return None
 
 
 def parse_message_ids(raw):
@@ -1549,7 +1664,8 @@ def envelope_dict(msgid, data):
         "message_id": parse_message_ids(envelope.message_id),
         "in_reply_to": parse_message_ids(envelope.in_reply_to),
         "references": parse_message_ids(headers.get('References'))[-MAX_REFERENCES_IDS:],
-        "auth_results": parse_auth_results(headers)
+        "auth_results": parse_auth_results(headers),
+        "inbound_tls": received_inbound_tls(data.get(ENVELOPE_RECEIVED_KEY))
     }
 
 

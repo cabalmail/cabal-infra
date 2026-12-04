@@ -210,6 +210,32 @@ public protocol ApiClient: Sendable {
     /// `domain`, via `/set_user_domain_access`.
     func setUserDomainAccess(user: String, domain: String, allowed: Bool) async throws
 
+    // MARK: Agent access
+    // The signed-in user's own agents (`docs/1.x/agent-access-settings-plan.md`).
+    // Errors answer `{"status": "..."}` with 400, 404 or 409.
+
+    /// The switch and every agent, newest first, from `/get_agent_access`.
+    func getAgentAccess() async throws -> AgentAccessSettings
+
+    /// Turns agent access on or off for the user (`/set_agent_access`).
+    /// Off pauses every agent; it removes none.
+    func setAgentAccess(enabled: Bool) async throws
+
+    /// Renames an agent or changes its access level or folders
+    /// (`/update_agent`); nil leaves that field alone. Answers the agent as it
+    /// now stands. A removed or expired token answers 409.
+    func updateAgent(
+        id: String, label: String?, access: AgentAccessLevel?, folders: [String]?
+    ) async throws -> Agent
+
+    /// Removes an agent of either kind (`/revoke_agent`).
+    func revokeAgent(id: String) async throws
+
+    /// Mints a bearer token for an agent such as Claude Code
+    /// (`/new_agent_grant`). The token is in the reply and nowhere else. The
+    /// server answers 409 once the user has ten live tokens.
+    func mintAgentToken(label: String, access: AgentAccessLevel, expiresInDays: Int) async throws -> MintedAgentToken
+
     // MARK: Navigation cursor
     /// Loads the cross-client navigation cursor from `/get_nav_state`, or nil
     /// when none has been saved yet (the Lambda returns `{}`). See `NavState`.
@@ -575,6 +601,12 @@ public struct PushDeviceRegistration: Sendable, Hashable {
     /// the field so the server keeps its stored value — the apps always
     /// send an explicit value (see `PushSettings.enabledFolders`).
     public let enabledFolders: [String]?
+    /// True when this build enriches an alert push itself, in its
+    /// Notification Service Extension. The server sends the Mac app silent
+    /// pushes unless its registration says so; iOS always gets alerts and
+    /// leaves this false. Sent only when true: a registration without it
+    /// clears the server's mark.
+    public let alertCapable: Bool
 
     public init(
         deviceToken: String,
@@ -582,7 +614,8 @@ public struct PushDeviceRegistration: Sendable, Hashable {
         platform: String = "ios",
         appVersion: String,
         locale: String,
-        enabledFolders: [String]? = nil
+        enabledFolders: [String]? = nil,
+        alertCapable: Bool = false
     ) {
         self.deviceToken = deviceToken
         self.bundleId = bundleId
@@ -590,6 +623,7 @@ public struct PushDeviceRegistration: Sendable, Hashable {
         self.appVersion = appVersion
         self.locale = locale
         self.enabledFolders = enabledFolders
+        self.alertCapable = alertCapable
     }
 }
 

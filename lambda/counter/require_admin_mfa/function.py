@@ -35,6 +35,21 @@ Fails open on unexpected errors (e.g. an AdminGetUser throttle): a
 broken trigger must degrade to "no gate", never to "nobody can use
 their mailbox". The trigger also runs on refresh, so enforcement bounds
 already-signed-in sessions too.
+
+The agent access gate (PR 4 of docs/1.x/agent-access-settings-plan.md)
+runs first, and only for the claude.ai connector's app client
+(cabal_mcp_client, whose id is read from SSM at MCP_CLIENT_PARAM for the
+same cycle reason as the enrollment client). It refuses tokens to a user
+whose agent access switch in cabal-agent-access is off, so the connector
+fails at sign-in with a message naming the setting rather than at its
+first tool call. A user with no settings row has access off. On refresh
+the same refusal pauses an already-connected connector; Cognito keeps the
+refresh token, so switching access back on resumes it. ENFORCE_AGENT_
+ACCESS_TOGGLE matches the /mcp authorizer: anything but "false" enforces,
+and "false" logs would_block instead. A failed read of the switch, or of
+the client id, fails open here like the MFA lookup; the /mcp authorizer
+still refuses that user's requests, so failing open only moves where the
+connector stops.
 '''
 import datetime
 import json
@@ -51,37 +66,53 @@ exempt_users = {
 }
 grace_hours = int(os.environ.get('GRACE_HOURS', '48'))
 enroll_client_param = os.environ.get('MFA_ENROLL_CLIENT_PARAM', '')
+enforce_agent_access = (
+    os.environ.get('ENFORCE_AGENT_ACCESS_TOGGLE', '').strip().lower() != 'false'
+)
+mcp_client_param = os.environ.get('MCP_CLIENT_PARAM', '')
+agent_access_table = os.environ.get('AGENT_ACCESS_TABLE', 'cabal-agent-access')
 
 cognito = boto3.client('cognito-idp')
 ssm = boto3.client('ssm')
+dynamodb = boto3.client('dynamodb')
 
-# Lazily resolved id of the enrollment app client. Only successful
+# Lazily resolved app client ids, by SSM parameter name. Only successful
 # lookups are cached (for the container lifetime); a transient SSM
-# failure is retried on the next invocation instead of pinning the
-# escape hatch shut.
-_enroll_client = {'id': None}
+# failure is retried on the next invocation instead of pinning a gate's
+# client check to "unknown".
+_client_ids = {}
+
+
+def _client_id_from(param):
+    '''The app client id stored at `param`, or '' when unconfigured or the
+    SSM read fails.'''
+    if param in _client_ids:
+        return _client_ids[param]
+    if not param:
+        return ''
+    try:
+        value = ssm.get_parameter(Name=param)['Parameter']['Value']
+    except Exception:  # pylint: disable=broad-exception-caught
+        return ''
+    _client_ids[param] = value
+    return value
 
 
 def _enroll_client_id():
     '''Id of the enrollment app client, or '' when unconfigured or the
     SSM read fails (the sign-in then blocks exactly as before).'''
-    if _enroll_client['id'] is not None:
-        return _enroll_client['id']
-    if not enroll_client_param:
-        return ''
-    try:
-        value = ssm.get_parameter(
-            Name=enroll_client_param
-        )['Parameter']['Value']
-    except Exception:  # pylint: disable=broad-exception-caught
-        return ''
-    _enroll_client['id'] = value
-    return value
+    return _client_id_from(enroll_client_param)
 
 
 class AdminMfaRequired(Exception):
     '''Raised in enforce mode for a user with no MFA factor. Cognito
     fails token issuance and surfaces the message to the client.'''
+
+
+class AgentAccessOff(Exception):
+    '''Raised for a claude.ai connector sign-in or refresh by a user whose
+    agent access is off. Cognito fails token issuance and surfaces the
+    message to the client.'''
 
 
 def _log(action, event, gate='', detail=''):
@@ -92,9 +123,47 @@ def _log(action, event, gate='', detail=''):
         'gate': gate,
         'user': event.get('userName', ''),
         'triggerSource': event.get('triggerSource', ''),
-        'enforce': enforce_admin if gate == 'admin' else enforce_user,
+        'enforce': _GATE_ENFORCED.get(gate, enforce_user)(),
         'detail': detail,
     }))
+
+
+_GATE_ENFORCED = {
+    'admin': lambda: enforce_admin,
+    'user': lambda: enforce_user,
+    'agent': lambda: enforce_agent_access,
+}
+
+
+def _agent_access_gate(event):
+    '''Refuses (enforce) or logs (audit) a claude.ai connector token for a
+    user whose agent access is off. Returns quietly for any other client,
+    and when the client id or the switch cannot be read.'''
+    client_id = (event.get('callerContext') or {}).get('clientId', '')
+    if not client_id or client_id != _client_id_from(mcp_client_param):
+        return
+    try:
+        item = dynamodb.get_item(
+            TableName=agent_access_table,
+            Key={
+                'user': {'S': event.get('userName', '')},
+                'sk': {'S': 'settings'},
+            },
+            ConsistentRead=True,
+        ).get('Item') or {}
+    except Exception as err:  # pylint: disable=broad-exception-caught
+        _log('lookup_failed_open', event, 'agent', str(err))
+        return
+    if (item.get('enabled') or {}).get('BOOL') is True:
+        return
+    if enforce_agent_access:
+        _log('blocked', event, 'agent', 'agent access off')
+        # No trailing period, as for AdminMfaRequired.
+        raise AgentAccessOff(
+            'Agent access is off for this account. Turn on Allow agents '
+            'in Cabalmail under Settings, Agents, then connect again'
+        )
+    _log('would_block', event, 'agent', 'agent access off')
 
 
 def _within_grace(user):
@@ -109,11 +178,13 @@ def _within_grace(user):
 
 def handler(event, _context):
     '''Pre-token-generation trigger: exempt service accounts pass
-    silently; everyone else is looked up and blocked (enforce) or
+    silently; a claude.ai connector token then needs the user's agent
+    access on; everyone is then looked up and blocked (enforce) or
     logged (audit) when no MFA factor is configured.'''
     username = event.get('userName', '')
     if username in exempt_users:
         return event
+    _agent_access_gate(event)
     request = event.get('request') or {}
     groups = (request.get('groupConfiguration') or {}).get('groupsToOverride') or []
     gate = 'admin' if admin_group in groups else 'user'

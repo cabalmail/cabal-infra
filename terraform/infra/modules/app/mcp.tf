@@ -55,6 +55,20 @@ resource "aws_iam_role_policy" "authorize_agent" {
         Resource = "arn:aws:dynamodb:${var.region}:${data.aws_caller_identity.current.account_id}:table/cabal-agent-grants"
       },
       {
+        # The owner's agent access switch and OAuth agent rows
+        # (docs/1.x/agent-access-settings-plan.md): one Query of the user's
+        # partition per request; PutItem to record an OAuth agent the first
+        # time it is admitted, UpdateItem for its throttled last-use and
+        # sign-in stamps. No DeleteItem.
+        Effect = "Allow"
+        Action = [
+          "dynamodb:Query",
+          "dynamodb:PutItem",
+          "dynamodb:UpdateItem",
+        ]
+        Resource = "arn:aws:dynamodb:${var.region}:${data.aws_caller_identity.current.account_id}:table/cabal-agent-access"
+      },
+      {
         Effect = "Allow"
         Action = [
           "logs:CreateLogStream",
@@ -92,7 +106,8 @@ resource "aws_lambda_function" "authorize_agent" {
   runtime          = "python3.13"
   architectures    = ["arm64"]
   # One GetItem and at most one conditional UpdateItem, or for an OAuth
-  # token at most one fetch of the pool's signing keys (cached per container).
+  # token at most one fetch of the pool's signing keys (cached per container),
+  # then one Query of cabal-agent-access and at most one write to it.
   timeout     = 10
   memory_size = 128
 
@@ -104,9 +119,16 @@ resource "aws_lambda_function" "authorize_agent" {
       MCP_OAUTH_CLIENT_ID = var.mcp_client_id
       MCP_OAUTH_SCOPE     = var.mcp_scopes.read
       MCP_RESOURCE_URL    = local.mcp_oauth.resource_url
-      # Optional, unlike the four above: a token that also carries this
-      # scope gets the read_flag access level (adding custom flags).
-      MCP_OAUTH_FLAG_SCOPE = var.mcp_scopes.flag
+      # Optional, unlike the four above: a token that also carries the flag
+      # scope may reach the read_flag access level (adding custom flags), and
+      # one that carries both flag and write may reach read_write (also
+      # marking read or unread and moving). The agent's own row caps either.
+      MCP_OAUTH_FLAG_SCOPE  = var.mcp_scopes.flag
+      MCP_OAUTH_WRITE_SCOPE = var.mcp_scopes.write
+      # Audit mode unless "true": a user whose agent access switch is off
+      # (or has never been set) is logged as would_block and still admitted.
+      # Turn on per environment once its users have switched access on.
+      ENFORCE_AGENT_ACCESS_TOGGLE = var.enforce_agent_access_toggle ? "true" : "false"
     }
   }
 
@@ -372,7 +394,7 @@ locals {
   mcp_protected_resource_metadata = jsonencode({
     resource                 = local.mcp_oauth.resource_url
     authorization_servers    = [local.mcp_oauth.admin_origin]
-    scopes_supported         = [var.mcp_scopes.read, var.mcp_scopes.flag]
+    scopes_supported         = [var.mcp_scopes.read, var.mcp_scopes.flag, var.mcp_scopes.write]
     bearer_methods_supported = ["header"]
     resource_name            = "Cabalmail"
   })
@@ -392,7 +414,7 @@ locals {
     code_challenge_methods_supported           = ["S256"]
     token_endpoint_auth_methods_supported      = ["none"]
     revocation_endpoint_auth_methods_supported = ["none"]
-    scopes_supported                           = [var.mcp_scopes.read, var.mcp_scopes.flag]
+    scopes_supported                           = [var.mcp_scopes.read, var.mcp_scopes.flag, var.mcp_scopes.write]
   })
 }
 

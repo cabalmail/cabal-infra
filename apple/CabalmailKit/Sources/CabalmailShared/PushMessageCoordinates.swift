@@ -54,6 +54,16 @@ public struct PushMessageCoordinates: Equatable, Sendable {
         )
     }
 
+    /// True when a remote notification's payload carries an alert
+    /// (`aps.alert`), as opposed to a silent `content-available` wake. The
+    /// system shows an alert push itself, after the Notification Service
+    /// Extension has enriched it, so the Mac app, which is handed every
+    /// remote notification while it runs, must not post one of its own for
+    /// it.
+    public static func carriesAlert(_ userInfo: [AnyHashable: Any]) -> Bool {
+        (userInfo["aps"] as? [String: Any])?["alert"] != nil
+    }
+
     /// The `/push_envelope` request body, which is also a fresh `msgRef`:
     /// the folder, plus the uid (as a JSON integer) and `msg_id` only when
     /// set. A missing value is omitted, never sent as null.

@@ -285,28 +285,39 @@ team):
   sentinel). The optional notarized-artifact leg additionally needs
   `MAC_NSE_DEVID_PROFILE` alongside the existing Developer ID pair.
 
-On macOS the extension rarely gets to run: the system notification daemon
-kills service extensions before they receive the notification (a
-long-standing, unresolved platform defect). The dispatch Lambda therefore
-sends Macs a *silent* push (`content-available: 1` with the `msgRef`, no
-alert) instead of an alert push. A running Mac app — focused or not —
-receives it, fetches the envelope, and posts an enriched local
-notification itself: a full banner when the app is unfocused, sound only
-(no banner) when it is frontmost, since the app already displays the mail.
-If the fetch fails, the app posts a generic "New mail" notification
-instead, so nothing is dropped silently. A quit Mac app receives no
-notification at all — a deliberate trade, since the paired iPhone covers
-that case with a fully enriched banner. That gap only opens when the
-user quits explicitly, and two residency affordances (Settings >
-Notifications) exist to make that rare: an opt-in launch-at-login item
-(off until the user enables it; the toggle mirrors the system's
-`SMAppService` status, pointing at System Settings > General > Login
-Items when approval is pending) and a menu-bar presence (on by default)
-whose status-item menu shows the Inbox unread count with Open / New
-Message / Quit actions, keeping the app legibly alive with every window
-closed. The extension ships regardless (a monthly automated check
-watches for the macOS fix that would let it take over the quit-app case
-without an app change).
+On macOS there are two delivery forms, and the token row says which a Mac
+gets. A Mac app whose build can rely on its extension registers with
+`alert_capable: true` (`/push_register` stores it on the row; a
+registration without it removes it). `push_dispatch` sends such a Mac the
+same alert push iOS gets, and the extension enriches it whether the app is
+running, unfocused or quit. The running app is handed the push as well and
+leaves it alone; while it is frontmost the system asks it how to present
+the notification, and it plays the sound without a banner, since the app
+already displays the mail. With the app quit, enrichment needs the
+mirrored ID token to be unexpired; after that the banner is the generic
+"New mail", as on iOS.
+
+The extension can run because it declares
+`NSExtension.Subsystems = [NSExtensionService_Subsystem]` in its
+Info.plist. Without that key the system notification daemon kills it
+before it receives the notification ("Extension will be killed due to
+sluggish startup", #2658). The key's effect was measured on macOS 27, so
+the app registers as alert-capable on macOS 27 and later only.
+
+Every other Mac (an older build, or macOS before 27) gets a *silent* push
+(`content-available: 1` with the `msgRef`, no alert). A running Mac app,
+focused or not, receives it, fetches the envelope, and posts an enriched
+local notification itself: a full banner when the app is unfocused, sound
+only when it is frontmost. If the fetch fails, the app posts a generic
+"New mail" notification instead, so nothing is dropped silently. A quit
+Mac app on this path receives no notification at all. Two residency
+affordances (Settings > Notifications) make that rare: an opt-in
+launch-at-login item (off until the user enables it; the toggle mirrors
+the system's `SMAppService` status, pointing at System Settings > General
+> Login Items when approval is pending) and a menu-bar presence (on by
+default) whose status-item menu shows the Inbox unread count with Open /
+New Message / Quit actions, keeping the app legibly alive with every
+window closed.
 
 ## Android client configuration
 

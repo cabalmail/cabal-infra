@@ -162,7 +162,7 @@ struct FeedSidebarList: View {
         SidebarFilterPillRow(
             pills: [
                 SidebarFilterPill(id: FeedListFilter.unread.rawValue, label: FeedListFilter.pillLabel,
-                                  isOn: listFilter.unreadOnly) {
+                                  systemImage: FilterPillGlyph.unread, isOn: listFilter.unreadOnly) {
                     filterRaw = listFilter.toggled.rawValue
                 },
             ],

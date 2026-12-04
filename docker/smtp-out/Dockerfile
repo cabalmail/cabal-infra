@@ -1,4 +1,4 @@
-FROM amazonlinux:2023@sha256:9cf762f5099b606bcd851391317af7cd75b11363c4816ebcb5e91292dd5736a7
+FROM amazonlinux:2023@sha256:edd3297df7d444ab9a7896b763d5305d4bab57d2fb3943e831c1713b97d32d9d
 
 # System packages
 # AL2023 pins $releasever to the base image's own release snapshot, so
@@ -30,6 +30,11 @@ RUN echo latest > /etc/dnf/vars/releasever \
     # real TLS_CERT/TLS_KEY under different filenames, so this baked-in
     # key is unused and would flag as a leaked private key.
     && rm -f /etc/pki/tls/private/sendmail.key /etc/pki/tls/certs/sendmail.pem
+
+# Hybrid post-quantum key exchange: lead the system OpenSSL group list
+# with X25519MLKEM768 (see the script for why it is done this way).
+COPY shared/enable-hybrid-kex.sh           /tmp/enable-hybrid-kex.sh
+RUN /tmp/enable-hybrid-kex.sh && rm /tmp/enable-hybrid-kex.sh
 
 # Dovecot submission configuration
 COPY smtp-out/configs/dovecot/00-protocols.conf   /etc/dovecot/conf.d/00-protocols.conf

@@ -182,7 +182,7 @@ struct AddressListView: View {
         SidebarFilterPillRow(
             pills: [
                 SidebarFilterPill(id: AddressListFilter.favorites.rawValue, label: AddressListFilter.pillLabel,
-                                  isOn: listFilter.favoritesOnly) {
+                                  systemImage: FilterPillGlyph.favorites, isOn: listFilter.favoritesOnly) {
                     listFilterRaw = listFilter.toggled.rawValue
                 },
             ],

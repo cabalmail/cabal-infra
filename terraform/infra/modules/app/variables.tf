@@ -34,10 +34,11 @@ variable "mcp_client_id" {
 
 variable "mcp_scopes" {
   type = object({
-    read = string
-    flag = string
+    read  = string
+    flag  = string
+    write = string
   })
-  description = "Full scope strings (resource-server identifier/scope) for /mcp: read, which a Cognito access token must carry (e.g. cabal-mcp/mail.read), and flag, which beside it lets the token add the user's custom flags through add_flag (e.g. cabal-mcp/mail.flag)."
+  description = "Full scope strings (resource-server identifier/scope) for /mcp: read, which a Cognito access token must carry (e.g. cabal-mcp/mail.read); flag, which beside it lets the token add the user's custom flags through add_flag (e.g. cabal-mcp/mail.flag); and write, which beside both lets it mark messages read or unread and move them between allowed folders (e.g. cabal-mcp/mail.write)."
 }
 
 variable "region" {
@@ -211,4 +212,10 @@ variable "quiesced" {
   type        = bool
   default     = false
   description = "Mirror of the root quiesced flag (docs/quiesce.md). Pauses the EventBridge Scheduler schedules this module owns that would otherwise do work a quiesced environment cannot complete (the RSS fetch tick)."
+}
+
+variable "enforce_agent_access_toggle" {
+  type        = bool
+  default     = true
+  description = "Refuse /mcp requests from users whose agent access switch is off, or cannot be read (docs/1.x/agent-access-settings-plan.md). Defaults to true; false is audit mode, where such requests are logged as would_block and admitted."
 }

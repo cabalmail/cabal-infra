@@ -11,6 +11,20 @@ final class PushWireTests: XCTestCase {
         ["aps": ["alert": "New mail", "mutable-content": 1], "msgRef": ref]
     }
 
+    /// The two forms the dispatch Lambda sends: the alert the system shows
+    /// (after the extension enriches it), and the silent wake the Mac app
+    /// answers with a notification of its own.
+    func testAnAlertPushIsToldFromASilentOne() {
+        XCTAssertTrue(PushMessageCoordinates.carriesAlert(payload(["folder": "INBOX"])))
+        XCTAssertTrue(PushMessageCoordinates.carriesAlert(
+            ["aps": ["alert": ["title": "New mail"]], "msgRef": ["folder": "INBOX"]]
+        ))
+        XCTAssertFalse(PushMessageCoordinates.carriesAlert(
+            ["aps": ["content-available": 1], "msgRef": ["folder": "INBOX"]]
+        ))
+        XCTAssertFalse(PushMessageCoordinates.carriesAlert(["msgRef": ["folder": "INBOX"]]))
+    }
+
     func testKeysKeepTheirWireNames() {
         XCTAssertEqual(PushMessageCoordinates.Key.msgRef, "msgRef")
         XCTAssertEqual(PushMessageCoordinates.Key.folder, "folder")
