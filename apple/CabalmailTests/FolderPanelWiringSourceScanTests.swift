@@ -97,7 +97,7 @@ final class FolderPanelWiringSourceScanTests: XCTestCase {
     func testTheSwipeDragsThePanelByTheRule() throws {
         let body = try Self.propertyBody("private var folderPanelOffset: CGFloat {")
         XCTAssertTrue(body.contains("FolderPanelEdgeSwipe.panelOffset("), "the offset is the swipe rule's")
-        XCTAssertTrue(body.contains("dragged: folderPanelSwipe.translation"), "fed the swipe under way")
+        XCTAssertTrue(body.contains("dragged: folderPanelSwipe.reach"), "fed the swipe under way")
     }
 
     /// The scrim is up while a swipe drags the panel, so its tap has to end

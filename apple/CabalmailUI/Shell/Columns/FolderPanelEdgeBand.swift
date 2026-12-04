@@ -174,31 +174,30 @@ final class FolderPanelEdgeSwipeCoordinator: NSObject, UIGestureRecognizerDelega
         }
     }
 
+    /// Reports where the finger is, measured from the band's own leading
+    /// edge, which is the list's (`FolderPanelEdgeSwipe.offset`); from the
+    /// pan's translation only if the band is already gone.
     @objc
     private func handlePan(_ pan: UIPanGestureRecognizer) {
-        panChanged(
-            pan.state,
-            translation: pan.translation(in: pan.view).x,
-            velocity: pan.velocity(in: pan.view).x
-        )
+        let reach = band.map { pan.location(in: $0).x } ?? pan.translation(in: pan.view).x
+        panChanged(pan.state, reach: reach, velocity: pan.velocity(in: pan.view).x)
     }
 
     /// A pan state as the band reports it: a swipe's course, with a cancelled
-    /// or failed pan cancelling it. The end carries the pan's last
-    /// translation and speed, which a quick swipe may not have delivered as a
-    /// change. Separate from the selector so tests can drive it without a
-    /// touch.
-    func panChanged(_ state: UIGestureRecognizer.State, translation: CGFloat, velocity: CGFloat) {
+    /// or failed pan cancelling it. The end carries the finger's last place
+    /// and speed, which a quick swipe may not have delivered as a change.
+    /// Separate from the selector so tests can drive it without a touch.
+    func panChanged(_ state: UIGestureRecognizer.State, reach: CGFloat, velocity: CGFloat) {
         switch state {
         case .began:
             swipeInFlight = true
             onEvent?(.began)
-            onEvent?(.moved(translation: translation))
+            onEvent?(.moved(reach: reach))
         case .changed where swipeInFlight:
-            onEvent?(.moved(translation: translation))
+            onEvent?(.moved(reach: reach))
         case .ended where swipeInFlight:
             swipeInFlight = false
-            onEvent?(.ended(translation: translation, velocity: velocity))
+            onEvent?(.ended(reach: reach, velocity: velocity))
         case .cancelled where swipeInFlight, .failed where swipeInFlight:
             swipeInFlight = false
             onEvent?(.cancelled)

@@ -71,13 +71,15 @@ final class FolderPanelEdgeSwipeTests: XCTestCase {
 
     // MARK: - The panel under the finger
 
-    /// At the start the panel's trailing edge is at the list's leading edge;
-    /// it then follows the finger.
+    /// The panel's trailing edge stays under the finger: `reach` is the
+    /// finger's distance past the list's leading edge, not the pan's
+    /// translation, which lagged it by about 20 pt (Mini, iPad simulator).
     func testThePanelFollowsTheFinger() {
         let closed = FolderPanelWidth.closedOffset(split: CGRect(x: 0, y: 0, width: 867, height: 635), width: duoWidth)
         XCTAssertEqual(offset(0, duoWidth, closed), -431.5)
         XCTAssertEqual(offset(100, duoWidth, closed), -331.5)
         XCTAssertEqual(offset(431.5, duoWidth, closed), 0)
+        XCTAssertEqual(FolderPanelWidth.margin + duoWidth + offset(208, duoWidth, closed), 208, "edge under the finger")
     }
 
     func testThePanelStopsWhereItRestsOpen() {
@@ -119,64 +121,64 @@ final class FolderPanelEdgeSwipeTests: XCTestCase {
     }
 
     func testTheScrimFollowsTheDrag() {
-        XCTAssertEqual(FolderPanelEdgeSwipe.progress(translation: 0, width: standardWidth), 0)
-        XCTAssertEqual(FolderPanelEdgeSwipe.progress(translation: 165, width: standardWidth), 0.5)
-        XCTAssertEqual(FolderPanelEdgeSwipe.progress(translation: 330, width: standardWidth), 1)
-        XCTAssertEqual(FolderPanelEdgeSwipe.progress(translation: 600, width: standardWidth), 1)
-        XCTAssertEqual(FolderPanelEdgeSwipe.progress(translation: -40, width: standardWidth), 0)
-        XCTAssertEqual(FolderPanelEdgeSwipe.progress(translation: 40, width: -FolderPanelWidth.margin), 0)
+        XCTAssertEqual(FolderPanelEdgeSwipe.progress(reach: 0, width: standardWidth), 0)
+        XCTAssertEqual(FolderPanelEdgeSwipe.progress(reach: 165, width: standardWidth), 0.5)
+        XCTAssertEqual(FolderPanelEdgeSwipe.progress(reach: 330, width: standardWidth), 1)
+        XCTAssertEqual(FolderPanelEdgeSwipe.progress(reach: 600, width: standardWidth), 1)
+        XCTAssertEqual(FolderPanelEdgeSwipe.progress(reach: -40, width: standardWidth), 0)
+        XCTAssertEqual(FolderPanelEdgeSwipe.progress(reach: 40, width: -FolderPanelWidth.margin), 0)
     }
 
     // MARK: - Letting go
 
     /// Past halfway, the panel opens; short of it, slowly, it goes back.
     func testADragPastHalfwayOpens() {
-        XCTAssertTrue(FolderPanelEdgeSwipe.opens(translation: 230, velocity: 0, width: duoWidth))
-        XCTAssertFalse(FolderPanelEdgeSwipe.opens(translation: 200, velocity: 0, width: duoWidth))
+        XCTAssertTrue(FolderPanelEdgeSwipe.opens(reach: 230, velocity: 0, width: duoWidth))
+        XCTAssertFalse(FolderPanelEdgeSwipe.opens(reach: 200, velocity: 0, width: duoWidth))
     }
 
     func testAFlickOpensFromAShortDrag() {
-        XCTAssertTrue(FolderPanelEdgeSwipe.opens(translation: 60, velocity: 1200, width: duoWidth))
-        XCTAssertFalse(FolderPanelEdgeSwipe.opens(translation: 60, velocity: 200, width: duoWidth))
+        XCTAssertTrue(FolderPanelEdgeSwipe.opens(reach: 60, velocity: 1200, width: duoWidth))
+        XCTAssertFalse(FolderPanelEdgeSwipe.opens(reach: 60, velocity: 200, width: duoWidth))
     }
 
     func testADragPulledBackGoesBack() {
-        XCTAssertFalse(FolderPanelEdgeSwipe.opens(translation: 300, velocity: -800, width: duoWidth))
+        XCTAssertFalse(FolderPanelEdgeSwipe.opens(reach: 300, velocity: -800, width: duoWidth))
     }
 
     // MARK: - The swipe as the shell keeps it
 
     func testASwipeFollowedToItsEndOpensThePanel() {
         var swipe = FolderPanelSwipeTracking()
-        XCTAssertNil(swipe.translation)
+        XCTAssertNil(swipe.reach)
         XCTAssertNil(swipe.settle(after: .began, panelWidth: standardWidth))
-        XCTAssertEqual(swipe.translation, 0)
-        XCTAssertNil(swipe.settle(after: .moved(translation: 120), panelWidth: standardWidth))
-        XCTAssertEqual(swipe.translation, 120)
-        XCTAssertEqual(swipe.settle(after: .ended(translation: 200, velocity: 0), panelWidth: standardWidth), true)
-        XCTAssertEqual(swipe.translation, 200, "the panel settles from where the finger left it")
+        XCTAssertEqual(swipe.reach, 0)
+        XCTAssertNil(swipe.settle(after: .moved(reach: 120), panelWidth: standardWidth))
+        XCTAssertEqual(swipe.reach, 120)
+        XCTAssertEqual(swipe.settle(after: .ended(reach: 200, velocity: 0), panelWidth: standardWidth), true)
+        XCTAssertEqual(swipe.reach, 200, "the panel settles from where the finger left it")
         swipe.clear()
-        XCTAssertNil(swipe.translation)
+        XCTAssertNil(swipe.reach)
     }
 
     func testASwipeLetGoShortGoesBack() {
         var swipe = FolderPanelSwipeTracking()
         _ = swipe.settle(after: .began, panelWidth: standardWidth)
-        XCTAssertEqual(swipe.settle(after: .ended(translation: 80, velocity: 0), panelWidth: standardWidth), false)
+        XCTAssertEqual(swipe.settle(after: .ended(reach: 80, velocity: 0), panelWidth: standardWidth), false)
     }
 
     /// Dragged back past where it started, the panel stays at its start.
     func testAFingerBackPastTheStartHoldsThePanelThere() {
         var swipe = FolderPanelSwipeTracking()
         _ = swipe.settle(after: .began, panelWidth: standardWidth)
-        _ = swipe.settle(after: .moved(translation: -30), panelWidth: standardWidth)
-        XCTAssertEqual(swipe.translation, 0)
+        _ = swipe.settle(after: .moved(reach: -30), panelWidth: standardWidth)
+        XCTAssertEqual(swipe.reach, 0)
     }
 
     func testACancelledSwipeGoesBack() {
         var swipe = FolderPanelSwipeTracking()
         _ = swipe.settle(after: .began, panelWidth: standardWidth)
-        _ = swipe.settle(after: .moved(translation: 250), panelWidth: standardWidth)
+        _ = swipe.settle(after: .moved(reach: 250), panelWidth: standardWidth)
         XCTAssertEqual(swipe.settle(after: .cancelled, panelWidth: standardWidth), false)
     }
 
@@ -184,10 +186,10 @@ final class FolderPanelEdgeSwipeTests: XCTestCase {
     /// and settles nothing.
     func testEventsWithNoSwipeUnderWayAreIgnored() {
         var swipe = FolderPanelSwipeTracking()
-        XCTAssertNil(swipe.settle(after: .moved(translation: 50), panelWidth: standardWidth))
-        XCTAssertNil(swipe.translation)
-        XCTAssertNil(swipe.settle(after: .ended(translation: 400, velocity: 900), panelWidth: standardWidth))
-        XCTAssertNil(swipe.translation)
+        XCTAssertNil(swipe.settle(after: .moved(reach: 50), panelWidth: standardWidth))
+        XCTAssertNil(swipe.reach)
+        XCTAssertNil(swipe.settle(after: .ended(reach: 400, velocity: 900), panelWidth: standardWidth))
+        XCTAssertNil(swipe.reach)
         XCTAssertNil(swipe.settle(after: .cancelled, panelWidth: standardWidth))
     }
 
@@ -208,7 +210,7 @@ final class FolderPanelEdgeSwipeTests: XCTestCase {
         FolderPanelEdgeSwipe.panelOffset(isOpen: isOpen, dragged: dragged, width: standardWidth, closed: -400)
     }
 
-    private func offset(_ translation: CGFloat, _ width: CGFloat, _ closed: CGFloat) -> CGFloat {
-        FolderPanelEdgeSwipe.offset(translation: translation, width: width, closed: closed)
+    private func offset(_ reach: CGFloat, _ width: CGFloat, _ closed: CGFloat) -> CGFloat {
+        FolderPanelEdgeSwipe.offset(reach: reach, width: width, closed: closed)
     }
 }

@@ -399,7 +399,7 @@ extension SplitShell {
     private var folderPanelOffset: CGFloat {
         FolderPanelEdgeSwipe.panelOffset(
             isOpen: folderPanelPresented,
-            dragged: folderPanelSwipe.translation,
+            dragged: folderPanelSwipe.reach,
             width: folderPanelWidth,
             closed: FolderPanelWidth.closedOffset(split: splitFrame, width: folderPanelWidth)
         )
@@ -409,7 +409,7 @@ extension SplitShell {
     /// and no swipe drags it (`FolderPanelEdgeSwipe.scrimShare`).
     private var folderPanelScrim: CGFloat? {
         FolderPanelEdgeSwipe.scrimShare(
-            isOpen: folderPanelPresented, dragged: folderPanelSwipe.translation, width: folderPanelWidth
+            isOpen: folderPanelPresented, dragged: folderPanelSwipe.reach, width: folderPanelWidth
         )
     }
 

@@ -63,10 +63,14 @@ enum FolderPanelEdgeSwipe {
     }
 
     /// The panel's offset while the swipe drags it: its trailing edge under
-    /// the finger, `translation` past the list's leading edge, never past
-    /// where it rests open (0) and never back past where it rests closed.
-    static func offset(translation: CGFloat, width: CGFloat, closed: CGFloat) -> CGFloat {
-        min(0, max(closed, translation - FolderPanelWidth.margin - width))
+    /// the finger, `reach` (the finger's distance past the list's leading
+    /// edge) into the list, never past where it rests open (0) and never
+    /// back past where it rests closed. The finger's place, not the pan's
+    /// translation, which starts counting only once the pan has begun, past
+    /// its slop, and from wherever in the band the finger came down: the
+    /// panel trailed the finger by about 20 pt on it (Mini, iPad simulator).
+    static func offset(reach: CGFloat, width: CGFloat, closed: CGFloat) -> CGFloat {
+        min(0, max(closed, reach - FolderPanelWidth.margin - width))
     }
 
     /// Where the panel sits: at rest open (0) while open, at `closed`
@@ -76,14 +80,14 @@ enum FolderPanelEdgeSwipe {
     static func panelOffset(isOpen: Bool, dragged: CGFloat?, width: CGFloat, closed: CGFloat) -> CGFloat {
         if isOpen { return 0 }
         guard let dragged else { return closed }
-        return offset(translation: dragged, width: width, closed: closed)
+        return offset(reach: dragged, width: width, closed: closed)
     }
 
     /// How far open the dragged panel is, from 0 to 1, for the scrim.
-    static func progress(translation: CGFloat, width: CGFloat) -> CGFloat {
+    static func progress(reach: CGFloat, width: CGFloat) -> CGFloat {
         let travel = FolderPanelWidth.margin + width
         guard travel > 0 else { return 0 }
-        return min(1, max(0, translation / travel))
+        return min(1, max(0, reach / travel))
     }
 
     /// How much of the scrim shows, from 0 to 1: all of it while the panel
@@ -91,32 +95,33 @@ enum FolderPanelEdgeSwipe {
     /// scrim, while the panel is closed and no swipe is under way.
     static func scrimShare(isOpen: Bool, dragged: CGFloat?, width: CGFloat) -> CGFloat? {
         if isOpen { return 1 }
-        return dragged.map { progress(translation: $0, width: width) }
+        return dragged.map { progress(reach: $0, width: width) }
     }
 
     /// Whether a released swipe opens the panel: where its trailing edge
     /// would come to rest, carried on by the swipe's speed, is past half the
     /// way open. A flick opens it from a short drag; a drag let go short of
     /// halfway, or pulled back, puts it away.
-    static func opens(translation: CGFloat, velocity: CGFloat, width: CGFloat) -> Bool {
-        translation + velocity * projection > (FolderPanelWidth.margin + width) / 2
+    static func opens(reach: CGFloat, velocity: CGFloat, width: CGFloat) -> Bool {
+        reach + velocity * projection > (FolderPanelWidth.margin + width) / 2
     }
 }
 
 /// What the band reports to the split that owns the panel: a swipe's course.
 enum FolderPanelEdgeSwipeEvent: Equatable, Sendable {
     case began
-    case moved(translation: CGFloat)
+    /// The finger's distance past the list's leading edge.
+    case moved(reach: CGFloat)
     /// Let go, with the swipe's speed along x, in points per second.
-    case ended(translation: CGFloat, velocity: CGFloat)
+    case ended(reach: CGFloat, velocity: CGFloat)
     case cancelled
 }
 
 /// The swipe in progress, as `SplitShell` keeps it.
 struct FolderPanelSwipeTracking: Equatable, Sendable {
-    /// How far the swipe has dragged the panel in, never below 0; nil while
-    /// no swipe is under way.
-    private(set) var translation: CGFloat?
+    /// How far past the list's leading edge the finger has dragged the
+    /// panel's trailing edge, never below 0; nil while no swipe is under way.
+    private(set) var reach: CGFloat?
 
     /// Takes a band event. While a swipe goes on it follows the finger and
     /// answers nil; when it ends it answers whether the panel opens, true, or
@@ -127,22 +132,22 @@ struct FolderPanelSwipeTracking: Equatable, Sendable {
     mutating func settle(after event: FolderPanelEdgeSwipeEvent, panelWidth: CGFloat) -> Bool? {
         switch event {
         case .began:
-            translation = 0
+            reach = 0
             return nil
         case .moved(let moved):
-            if translation != nil { translation = max(0, moved) }
+            if reach != nil { reach = max(0, moved) }
             return nil
         case .ended(let moved, let velocity):
-            guard translation != nil else { return nil }
-            translation = max(0, moved)
-            return FolderPanelEdgeSwipe.opens(translation: moved, velocity: velocity, width: panelWidth)
+            guard reach != nil else { return nil }
+            reach = max(0, moved)
+            return FolderPanelEdgeSwipe.opens(reach: moved, velocity: velocity, width: panelWidth)
         case .cancelled:
-            return translation == nil ? nil : false
+            return reach == nil ? nil : false
         }
     }
 
     /// The swipe is over and the panel settled.
     mutating func clear() {
-        translation = nil
+        reach = nil
     }
 }

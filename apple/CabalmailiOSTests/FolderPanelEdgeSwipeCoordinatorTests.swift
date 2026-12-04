@@ -99,24 +99,24 @@ final class FolderPanelEdgeSwipeCoordinatorTests: XCTestCase {
         var events: [FolderPanelEdgeSwipeEvent] = []
         coordinator.onEvent = { events.append($0) }
 
-        coordinator.panChanged(.began, translation: 12, velocity: 300)
-        coordinator.panChanged(.changed, translation: 90, velocity: 500)
-        coordinator.panChanged(.ended, translation: 140, velocity: 700)
+        coordinator.panChanged(.began, reach: 12, velocity: 300)
+        coordinator.panChanged(.changed, reach: 90, velocity: 500)
+        coordinator.panChanged(.ended, reach: 140, velocity: 700)
         XCTAssertEqual(events, [
-            .began, .moved(translation: 12), .moved(translation: 90), .ended(translation: 140, velocity: 700)
+            .began, .moved(reach: 12), .moved(reach: 90), .ended(reach: 140, velocity: 700)
         ])
 
         for failure in [UIGestureRecognizer.State.cancelled, .failed] {
             events = []
-            coordinator.panChanged(.began, translation: 12, velocity: 0)
-            coordinator.panChanged(failure, translation: 40, velocity: 0)
-            XCTAssertEqual(events, [.began, .moved(translation: 12), .cancelled])
+            coordinator.panChanged(.began, reach: 12, velocity: 0)
+            coordinator.panChanged(failure, reach: 40, velocity: 0)
+            XCTAssertEqual(events, [.began, .moved(reach: 12), .cancelled])
         }
 
         events = []
-        coordinator.panChanged(.changed, translation: 10, velocity: 0)
-        coordinator.panChanged(.ended, translation: 10, velocity: 0)
-        coordinator.panChanged(.cancelled, translation: 10, velocity: 0)
+        coordinator.panChanged(.changed, reach: 10, velocity: 0)
+        coordinator.panChanged(.ended, reach: 10, velocity: 0)
+        coordinator.panChanged(.cancelled, reach: 10, velocity: 0)
         XCTAssertEqual(events, [], "nothing without a swipe under way")
     }
 
@@ -127,12 +127,12 @@ final class FolderPanelEdgeSwipeCoordinatorTests: XCTestCase {
         var events: [FolderPanelEdgeSwipeEvent] = []
         coordinator.onEvent = { events.append($0) }
         coordinator.attach(to: makeWindow())
-        coordinator.panChanged(.began, translation: 0, velocity: 0)
+        coordinator.panChanged(.began, reach: 0, velocity: 0)
 
         coordinator.attach(to: nil)
-        XCTAssertEqual(events, [.began, .moved(translation: 0)], "not inside the update")
+        XCTAssertEqual(events, [.began, .moved(reach: 0)], "not inside the update")
         await Task.yield()
-        XCTAssertEqual(events, [.began, .moved(translation: 0), .cancelled])
+        XCTAssertEqual(events, [.began, .moved(reach: 0), .cancelled])
     }
 
     // MARK: - Giving way
