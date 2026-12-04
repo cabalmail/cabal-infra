@@ -1425,11 +1425,20 @@ Folders button. The iOS-hosted suite (`ios-app-test` on every Apple PR,
 and the Duo leg where it runs) covers the pan's life on the window, the
 events it reports, which recognizers wait for it, and the list check
 (`FolderPanelEdgeSwipeCoordinatorTests`); the band's rules run on the Mac
-host (`FolderPanelEdgeSwipeTests`). No test drives a touch, so the hold
-check (a state change means nothing outside a touch sequence: set with
-no touch in progress, it left the pan possible on CI), and how the pan
-arbitrates against the row's swipe on iOS 27 and against the split's
-edge gesture, are for an iPad or an opened Duo to show.
+host (`FolderPanelEdgeSwipeTests`). No test drives a touch (a state
+change means nothing outside a touch sequence: set with no touch in
+progress, it left the pan possible on CI), so the hold check and how the
+pan arbitrates against the row's swipe and the split's edge gesture were
+tried by hand on an iPad simulator (iOS 27.0) and an opened iPhone Duo
+simulator (iOS 27.1, flat and upright) on 2026-12-04. The panel's edge
+stays under the finger, a drag past halfway or a flick opens it, and a
+row's swipe from farther in, a touch and hold, a scroll and a tap in the
+band all stay the row's. A trailing swipe from the band has under 20 pt
+to travel where the band meets the screen's edge, too little to reveal
+the row's action, but the row took it. The band beside a side strip on
+the leading side, which the simulator never shows with the split, the
+plain lists' swipes (Feeds, Flagged, search) and the laptop panel's band
+are for the device.
 
 **Laptop pose: `Shell/Columns/LaptopPanel.swift`.** With a horizontal
 fold across a tall window, in Mail and Feeds alike, the split hides the
