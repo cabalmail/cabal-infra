@@ -1423,11 +1423,13 @@ come as before. A pointer, a trackpad and the pencil keep what they do
 today. VoiceOver, keyboard and pointer users open the panel from the
 Folders button. The iOS-hosted suite (`ios-app-test` on every Apple PR,
 and the Duo leg where it runs) covers the pan's life on the window, the
-events it reports, the hold check, which recognizers wait for it, and the
-list check (`FolderPanelEdgeSwipeCoordinatorTests`); the band's rules run
-on the Mac host (`FolderPanelEdgeSwipeTests`). No test drives a touch, so
-how it arbitrates against the row's swipe on iOS 27 and against the
-split's edge gesture is for an iPad or an opened Duo to show.
+events it reports, which recognizers wait for it, and the list check
+(`FolderPanelEdgeSwipeCoordinatorTests`); the band's rules run on the Mac
+host (`FolderPanelEdgeSwipeTests`). No test drives a touch, so the hold
+check (a state change means nothing outside a touch sequence: set with
+no touch in progress, it left the pan possible on CI), and how the pan
+arbitrates against the row's swipe on iOS 27 and against the split's
+edge gesture, are for an iPad or an opened Duo to show.
 
 **Laptop pose: `Shell/Columns/LaptopPanel.swift`.** With a horizontal
 fold across a tall window, in Mail and Feeds alike, the split hides the

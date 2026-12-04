@@ -78,6 +78,12 @@ final class FolderPanelEdgeBandView: UIView {
 /// pan beginning, it fails, so the row's long press (its context menu, or
 /// picking the message up to drop on a folder), which waits for it, goes
 /// ahead as it would without the band.
+///
+/// Failing from a timer while a touch is down is how UIKit's own
+/// recognizers time out (a double tap whose second tap never comes). It
+/// only means anything during a touch sequence, which no unit test can
+/// make: set with no touch in progress, the state stays `.possible` (CI,
+/// 2026-12-04). So the hold is checked on a simulator or the device.
 final class FolderPanelEdgePanRecognizer: UIPanGestureRecognizer {
     private var holdCheck: Task<Void, Never>?
 
@@ -97,9 +103,8 @@ final class FolderPanelEdgePanRecognizer: UIPanGestureRecognizer {
         holdCheck = nil
     }
 
-    /// The hold check's verdict: a pan still undecided gives way. Separate,
-    /// so tests can reach it without waiting on a touch.
-    func heldTooLong() {
+    /// The hold check's verdict: a pan still undecided gives way.
+    private func heldTooLong() {
         guard state == .possible else { return }
         state = .failed
     }
