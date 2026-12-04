@@ -1396,6 +1396,39 @@ side none of it is left over the strip. The panel is a navigation stack
 of its own (`FolderPanelStack`), and its bars stay horizontal (see the
 side strip, below), so its content takes the whole width.
 
+**Opening the folder panel with a swipe:
+`Shell/Columns/FolderPanelEdgeSwipe.swift`.** A finger dragged toward the
+trailing edge from a 20 pt band inside the list's leading edge drags the
+panel in under it; let go, the panel opens if it would come to rest past
+halfway, carried on 0.2 s by the swipe's speed, and goes back otherwise.
+The band is measured from the list, not the window, so with the side
+strip on the leading side it starts just past the strip. It is live on
+the list column while the column shows its list and on the laptop
+panel, and never while the panel is open; in a tall window with the list
+put away, the leading edge stays the system's, which brings the list
+back. The swipe comes ahead of the row it starts on: a row's leading
+swipe that starts in the band opens the panel instead, and one that
+starts farther in is the row's. Everything else in the band stays the
+row's. The band view claims no touches (`FolderPanelEdgeBand`); a pan on
+the window, as the column's resize grip installs (`ColumnResizeHandle`),
+takes only a finger's touch in the band, on the list itself (inside the
+band's own navigation container, so not a sheet, popover or menu over
+it), and asks every other recognizer on that touch to wait for it, the
+row's swipe and the split's edge gesture among them. Its delays are off,
+so a tap reaches its row on time; it begins only for a movement more
+across than down toward the trailing edge, so a scroll and a trailing
+swipe fail it; and a finger held still for 0.3 s fails it
+(`FolderPanelEdgePanRecognizer`), so the row's context menu and its drag
+come as before. A pointer, a trackpad and the pencil keep what they do
+today. VoiceOver, keyboard and pointer users open the panel from the
+Folders button. The iOS-hosted suite (`ios-app-test` on every Apple PR,
+and the Duo leg where it runs) covers the pan's life on the window, the
+events it reports, the hold check, which recognizers wait for it, and the
+list check (`FolderPanelEdgeSwipeCoordinatorTests`); the band's rules run
+on the Mac host (`FolderPanelEdgeSwipeTests`). No test drives a touch, so
+how it arbitrates against the row's swipe on iOS 27 and against the
+split's edge gesture is for an iPad or an opened Duo to show.
+
 **Laptop pose: `Shell/Columns/LaptopPanel.swift`.** With a horizontal
 fold across a tall window, in Mail and Feeds alike, the split hides the
 list column and the reader its navigation bar, and the message ends

@@ -4,7 +4,7 @@ import XCTest
 // `#if os(iOS)`, so nothing in this target compiles it; this reads the
 // source, in the shape the other `*SourceScanTests` set.
 //
-// Three things the pure rules can't hold by themselves:
+// Four things the pure rules can't hold by themselves:
 //
 //   - the panel lives in `FolderPanelStack`, whose bars stay horizontal. On
 //     iPhone Duo's inner display, in a window wider than tall, a bare
@@ -19,6 +19,8 @@ import XCTest
 //   - closed, the panel slides by `FolderPanelWidth.closedOffset`
 //     (`folderPanelOffset`), off the window's leading edge rather than the
 //     split's, so a side strip on the leading side has none of it over it.
+//   - a swipe from the list's leading edge drags it in (`FolderPanelEdgeBand`)
+//     from the list column and from the laptop panel, and only while closed.
 final class FolderPanelWiringSourceScanTests: XCTestCase {
     private static let shellPath = "CabalmailUI/Shell/SplitShell.swift"
     private static let stackPath = "CabalmailUI/Shell/FolderPanelStack.swift"
@@ -62,6 +64,50 @@ final class FolderPanelWiringSourceScanTests: XCTestCase {
             body.contains("FolderPanelWidth.closedOffset(split: splitFrame, width: folderPanelWidth)"),
             "closed, the panel slides by FolderPanelWidth.closedOffset, from the split's frame"
         )
+    }
+
+    /// A swipe from the list's leading edge drags the panel in, from the
+    /// list column and from the laptop panel alike, and from neither while
+    /// the panel is open (`FolderPanelEdgeBand`). The column's band goes
+    /// quiet as well while the column is put away in a tall window or
+    /// hidden below a laptop fold, so the leading edge stays the system's,
+    /// which brings the list back. The rule the bands feed
+    /// (`FolderPanelEdgeSwipe`) has its own tests; the wiring is this file's.
+    func testTheListAndTheLaptopPanelCarryTheEdgeSwipe() throws {
+        let column = try Self.propertyBody("private func listColumn(_ mail: WideMail) -> some View {")
+        XCTAssertTrue(
+            column.contains("FolderPanelEdgeBand(isEnabled: listColumnSwipeIsLive, onEvent: folderPanelSwipeEvent)"),
+            "the list column carries the edge band, live by listColumnSwipeIsLive"
+        )
+        let live = try Self.propertyBody("private var listColumnSwipeIsLive: Bool {")
+        XCTAssertTrue(live.contains("!folderPanelPresented"), "the band offers nothing while the panel is open")
+        XCTAssertTrue(
+            live.contains("listColumnVisibility.wrappedValue != .detailOnly"),
+            "nor while the split shows the reader alone"
+        )
+        let laptop = try Self.propertyBody("private var laptopPanel: some View {")
+        XCTAssertTrue(
+            laptop.contains("FolderPanelEdgeBand(isEnabled: !folderPanelPresented, onEvent: folderPanelSwipeEvent)"),
+            "the laptop panel carries the edge band too, quiet while the panel is open"
+        )
+    }
+
+    /// The panel goes where the swipe has dragged it, by the rule that keeps
+    /// an open panel at rest (`FolderPanelEdgeSwipe.panelOffset`).
+    func testTheSwipeDragsThePanelByTheRule() throws {
+        let body = try Self.propertyBody("private var folderPanelOffset: CGFloat {")
+        XCTAssertTrue(body.contains("FolderPanelEdgeSwipe.panelOffset("), "the offset is the swipe rule's")
+        XCTAssertTrue(body.contains("dragged: folderPanelSwipe.translation"), "fed the swipe under way")
+    }
+
+    /// The scrim is up while a swipe drags the panel, so its tap has to end
+    /// a swipe too: one whose end never came, its band torn down without a
+    /// cancel, would otherwise leave a scrim no tap could clear.
+    func testTheScrimsTapEndsASwipe() throws {
+        let block = Self.code(in: try Self.folderPanelBlock())
+        XCTAssertTrue(block.contains(".onTapGesture { dismissFolderPanel() }"), "the scrim's tap dismisses the panel")
+        let dismiss = try Self.propertyBody("private func dismissFolderPanel() {")
+        XCTAssertTrue(dismiss.contains("folderPanelSwipe.clear()"), "and dismissing ends a swipe under way")
     }
 
     func testThePanelsWidthReadsTheDivisionNotTheFold() throws {
