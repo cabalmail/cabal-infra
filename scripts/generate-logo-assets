@@ -45,15 +45,15 @@ readonly PLACEMENT="translate(94.8 145.52) scale(2.036)"
 # Brand color tokens.
 readonly FOREST="#2E5235"       # primary green
 readonly FOREST_DEEP="#1E3A24"  # secondary green (visionOS front layer)
-readonly PARCHMENT="#E8DFC8"    # secondary light; dark-mode glyph
-readonly MINT="#8DC899"         # dark-mode in-app mark tint (the Apple LogoTint
+readonly MINT="#8DC899"         # dark-mode glyph: the app icon's Dark appearance
+                                # and the in-app mark tint (the Apple LogoTint
                                 # colorset's dark appearance — keep in sync)
 
-# Icon-backplate gradient tones. These are tints/shades of the cream and ink
-# tokens used only for the app-icon backplates; they match the design
-# handoff's reference treatments exactly.
+# Icon-backplate gradient tones. These are tints/shades of the cream token
+# used only for the app-icon backplates; they match the design handoff's
+# reference treatments exactly. There is no dark backplate: the Liquid Glass
+# icon leaves its Dark background to the system (see write_icon).
 readonly LIGHT_TOP="#FAF4E4"    LIGHT_BOTTOM="#EFE2C0"
-readonly DARK_TOP="#17261B"     DARK_BOTTOM="#0A130D"
 readonly PLATE_0="#FAF4E4"      PLATE_1="#EFE2C0"      PLATE_2="#D9C890"
 
 # Glyph size on the Liquid Glass .icon canvas. 1.0 runs the wide mark nearly
@@ -423,12 +423,18 @@ emit_derived() {
 #
 # One shape, recolored per appearance. A single ink glyph template
 # (AppIcon-glyph-mono.svg) is placed twice: a forest copy on top (hidden in
-# Dark) and a parchment copy beneath. Default shows forest-on-cream, Dark
-# reveals parchment-on-ink — mirroring the iOS light/dark artwork. Layer-level
-# `fill-specializations` are ignored by the renderer, so the two-layer overlay
-# is how a bespoke dark glyph is expressed; only the top-level background fill
-# specializes cleanly. visionOS keeps its own layered AppIconVision stack and
-# watchOS its single 1024 slot — neither uses this .icon.
+# Dark) and a mint copy beneath. Default shows forest-on-cream, Dark reveals
+# mint on the system's own dark background. Layer-level `fill-specializations`
+# are ignored by the renderer, so the two-layer overlay is how a bespoke dark
+# glyph is expressed.
+#
+# The Dark background is deliberately the system's: a top-level `fill` with no
+# dark specialization gets the same neutral dark the system paints behind
+# Apple's own icons. To set one instead, replace `fill` with a
+# `fill-specializations` list holding a default entry (no `appearance`) and a
+# dark one — beside a top-level `fill`, a dark specialization is ignored.
+# visionOS keeps its own layered AppIconVision stack and watchOS its single
+# 1024 slot — neither uses this .icon.
 
 # hex_srgb <#RRGGBB> -> "srgb:R,G,B,1.00000" — icon.json fills are 0..1 sRGB.
 hex_srgb() {
@@ -444,9 +450,6 @@ write_icon() {
   cat > "${dir}/icon.json" <<EOF
 {
   "fill" : { "linear-gradient" : [ "$(hex_srgb "${LIGHT_TOP}")", "$(hex_srgb "${LIGHT_BOTTOM}")" ], ${grad} },
-  "fill-specializations" : [
-    { "appearance" : "dark", "value" : { "linear-gradient" : [ "$(hex_srgb "${DARK_TOP}")", "$(hex_srgb "${DARK_BOTTOM}")" ], ${grad} } }
-  ],
   "groups" : [
     {
       "layers" : [
@@ -455,7 +458,7 @@ write_icon() {
           "hidden-specializations" : [ { "appearance" : "dark", "value" : true } ],
           "position" : { "scale" : ${ICON_GLYPH_SCALE}, "translation-in-points" : [ 0, 0 ] } },
         { "image-name" : "Mark.svg", "name" : "Glyph Dark", "glass" : true,
-          "fill" : { "solid" : "$(hex_srgb "${PARCHMENT}")" },
+          "fill" : { "solid" : "$(hex_srgb "${MINT}")" },
           "position" : { "scale" : ${ICON_GLYPH_SCALE}, "translation-in-points" : [ 0, 0 ] } }
       ],
       "specular" : true,
