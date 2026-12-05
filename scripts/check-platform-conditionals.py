@@ -15,11 +15,14 @@ The rule:
 
 - Scope: every `.swift` file under `apple/CabalmailUI/` except `Shell/` and
   `Platform/`. The app targets are out of scope.
-- What counts: a line that, after leading whitespace, starts with `#if` and
-  whose condition contains `os(` or matches
-  `canImport\\((UIKit|AppKit|EventKitUI)\\)`. `#elseif` and `#else` never count,
-  and a nested `#if` counts on its own line. An `#elseif os(` arm added to an
-  existing block is therefore not caught; review catches that.
+- What counts: a line that, after leading whitespace, starts with `#if` or
+  `#elseif` and whose condition contains `os(` or a `canImport` of any module
+  but the neutral ones every app platform has (`NEUTRAL_MODULES`: `Network`,
+  and `SwiftUICore`, which the fold code tests with `_version:` as an SDK
+  check). So an `#elseif os(` arm added to an existing block counts as one
+  more conditional, and so does a `canImport` of a one-platform framework
+  such as `WebKit` or `EventKitUI`. `#else` never counts, and a nested `#if`
+  counts on its own line.
 - Exempt: a file declaring a struct, class or extension (outside comments)
   whose inheritance clause names `UIViewRepresentable`,
   `NSViewRepresentable`, `UIViewControllerRepresentable` or
@@ -47,8 +50,10 @@ SCOPE = pathlib.PurePosixPath("apple/CabalmailUI")
 EXEMPT_DIRS = ("Shell", "Platform")
 ALLOWLIST = pathlib.PurePosixPath("apple/platform-conditionals-allowlist.txt")
 
-IF_DIRECTIVE = re.compile(r"^\s*#if\b(?P<condition>.*)$")
-PLATFORM_IMPORT = re.compile(r"canImport\((UIKit|AppKit|EventKitUI)\)")
+IF_DIRECTIVE = re.compile(r"^\s*#(?:if|elseif)\b(?P<condition>.*)$")
+CAN_IMPORT = re.compile(r"canImport\(\s*(?P<module>[\w.]+)")
+# Modules every app platform has, so testing for one is not a platform test.
+NEUTRAL_MODULES = frozenset({"Network", "SwiftUICore"})
 WRAPPER_DECLARATION = re.compile(
     r"\b(?:struct|class|extension)\s+[\w.]+(?:<[^>{]*>)?\s*:(?P<clause>[^{]*)\{"
 )
@@ -59,15 +64,21 @@ WRAPPER_PROTOCOL = re.compile(
 )
 
 
+def is_platform_condition(condition):
+    """Whether an `#if` or `#elseif` condition tests the platform: an `os(`,
+    or a `canImport` of a module outside `NEUTRAL_MODULES`."""
+    if "os(" in condition:
+        return True
+    return any(match.group("module") not in NEUTRAL_MODULES for match in CAN_IMPORT.finditer(condition))
+
+
 def counted_lines(source):
-    """The 1-based line numbers of the platform `#if`s in `source`."""
+    """The 1-based line numbers of the platform `#if`s and `#elseif`s in
+    `source`."""
     lines = []
     for number, line in enumerate(source.splitlines(), start=1):
         match = IF_DIRECTIVE.match(line)
-        if not match:
-            continue
-        condition = match.group("condition")
-        if "os(" in condition or PLATFORM_IMPORT.search(condition):
+        if match and is_platform_condition(match.group("condition")):
             lines.append(number)
     return lines
 
@@ -160,7 +171,7 @@ def check(found, allowed):
         path = SCOPE / name
         if name not in allowed:
             failures.append(
-                f"{path}:{lines[0]}: platform #if outside Shell/ and Platform/. "
+                f"{path}:{lines[0]}: platform conditional outside Shell/ and Platform/. "
                 "Read ShellLayout or a HostPlatform capability, or put the OS "
                 "difference in a Platform/ adapter."
             )

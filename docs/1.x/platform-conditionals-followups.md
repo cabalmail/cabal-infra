@@ -918,6 +918,8 @@ If 3.2-G has to go first anyway, generate the seed with the lint itself from the
   - A nested `#if` counts on its own line, for example AttachmentStrip.swift:55 and SidebarBranding.swift:156.
   - `canImport(EventKitUI)` is included because AttachmentStrip.swift uses it as a platform check (:22, :44, :55). Without it, that file would count 3 blocks, not 6.
 - **What does not count.** `canImport(WebKit)`, `canImport(Network)`, `compiler(...)` and `DEBUG` on their own.
+
+  > **Erratum (2026-12-05):** The rule is stricter since the plan's decision 6 (answered yes on 2026-12-05; `post-wave-3/platform-conditionals.md`, Session 2 PR 1). A platform `#elseif` arm now counts like an `#if`, and so does a `canImport` of any module but `Network` and `SwiftUICore` (the fold code's SDK test), so `canImport(WebKit)` counts. `#else` still never counts. The tree had no counted line of either new shape when the rule changed, so no allowlist row moved.
 - **File exemption.** A file is exempt when a `struct`, `class` or `extension` declaration in it, outside comments, lists one of exactly these four names in its inheritance clause, matched literally as a whole word: `UIViewRepresentable`, `NSViewRepresentable`, `UIViewControllerRepresentable`, `NSViewControllerRepresentable`.
   - A loose `Representable` match would also exempt TrackpadSwipe.swift and MessageListView+ModifierClick.swift through `UIGestureRecognizerRepresentable`, which is not one of the four allowed kinds.
   - A name that appears only in prose does not exempt a file. For example, HTMLBodyView.swift:306 mentions `UIViewRepresentable.Coordinator` in a comment.

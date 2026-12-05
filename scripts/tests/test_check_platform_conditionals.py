@@ -2,7 +2,8 @@
 
 The ratchet that keeps platform `#if`s out of the Apple app layer's shared
 code (docs/apple.md, "Platform conditionals"). Pinned here: what counts as a
-platform conditional, which files are exempt, that a planted file and a raised
+platform conditional (an `os(` or a one-platform `canImport`, on an `#if` or
+an `#elseif`), which files are exempt, that a planted file and a raised
 count both fail, that a row left above its count is reported without failing,
 and that the repository's own tree passes against its own allowlist.
 
@@ -54,7 +55,7 @@ class CountingTests(unittest.TestCase):
         # Swift reads `#if` as its own token, so a parenthesis or a tab ends it.
         self.assertEqual(self.count("#if(os(macOS))\n#endif\n#if\tos(iOS)\n#endif\n#ifdef os(iOS)\n"), [1, 3])
 
-    def test_ui_framework_imports_count_and_others_do_not(self):
+    def test_imports_count_unless_every_app_platform_has_the_module(self):
         source = """\
         #if canImport(UIKit)
         #endif
@@ -64,25 +65,48 @@ class CountingTests(unittest.TestCase):
         #endif
         #if canImport(WebKit)
         #endif
+        #if canImport(WatchConnectivity)
+        #endif
+        #if canImport(UIKit.UIGestureRecognizerSubclass)
+        #endif
         #if canImport(Network)
+        #endif
+        #if canImport(SwiftUICore, _version: 8.0.85)
         #endif
         #if DEBUG
         #endif
         #if compiler(>=6.2)
         #endif
         """
-        self.assertEqual(self.count(source), [1, 3, 5])
+        self.assertEqual(self.count(source), [1, 3, 5, 7, 9, 11])
 
-    def test_else_arms_never_count_and_a_nested_if_counts_on_its_own_line(self):
+    def test_a_neutral_import_beside_a_platform_test_still_counts(self):
+        source = """\
+        #if canImport(Network) && canImport( WebKit )
+        #endif
+        #if os(iOS) && canImport(SwiftUICore, _version: 8.0.85)
+        #endif
+        #if canImport(Network) && canImport(SwiftUICore)
+        #endif
+        """
+        self.assertEqual(self.count(source), [1, 3])
+
+    def test_platform_elseif_arms_count_and_else_never_does(self):
         source = """\
         #if os(macOS)
         #elseif os(iOS)
             #if os(iOS)
             #endif
+        #elseif canImport(AppKit)
+        #elseif canImport(Network)
+        #elseif DEBUG
         #else
         #endif
         """
-        self.assertEqual(self.count(source), [1, 3])
+        self.assertEqual(self.count(source), [1, 2, 3, 5])
+
+    def test_an_elseif_arm_needs_its_own_directive_token(self):
+        self.assertEqual(self.count("#if DEBUG\n#elseif(os(iOS))\n#elseifx os(iOS)\n#endif\n"), [2])
 
     def test_the_directive_must_lead_its_line(self):
         self.assertEqual(self.count("// #if os(iOS)\nlet x = 1 // #if os(iOS)\n"), [])
@@ -179,6 +203,23 @@ class RatchetTests(unittest.TestCase):
         status, out = self.run_check()
         self.assertEqual(status, 1)
         self.assertIn("apple/CabalmailUI/Feeds/Planted.swift:3:", out)
+
+    def test_an_arm_added_to_a_listed_block_fails(self):
+        self.write("Mail/Listed.swift", "#if os(macOS)\n#endif\n#if os(iOS)\n#elseif os(visionOS)\n#endif\n")
+        status, out = self.run_check()
+        self.assertEqual(status, 1)
+        self.assertIn("apple/CabalmailUI/Mail/Listed.swift:4: 3 platform #ifs", out)
+
+    def test_a_one_platform_import_in_an_unlisted_file_fails(self):
+        self.write("Feeds/Planted.swift", "#if canImport(WebKit)\n#endif\n")
+        status, out = self.run_check()
+        self.assertEqual(status, 1)
+        self.assertIn("apple/CabalmailUI/Feeds/Planted.swift:1:", out)
+
+    def test_a_neutral_import_in_an_unlisted_file_passes(self):
+        self.write("Feeds/Neutral.swift", "#if canImport(Network)\n#endif\n")
+        status, out = self.run_check()
+        self.assertEqual(status, 0, out)
 
     def test_a_raised_count_fails_at_the_first_one_over(self):
         self.write("Mail/Listed.swift", "#if os(macOS)\n#endif\n#if os(iOS)\n#endif\n#if canImport(UIKit)\n#endif\n")
