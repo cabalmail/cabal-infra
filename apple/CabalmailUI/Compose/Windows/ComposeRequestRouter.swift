@@ -114,14 +114,12 @@ struct ComposeRequestRouter: ViewModifier {
             // Recycled slot, not the seed itself: keying the group by the
             // seed leaks one retained presentation per session (#1084).
             openWindow(id: composeWindowID, value: appState.compose.slot(for: seed, from: windowID))
-            #if canImport(AppKit)
             // SwiftUI's openWindow occasionally drops the new compose
             // scene behind the main mail window when triggered from a
             // menu-bar shortcut. Force the app forward so the new window
             // comes to the user instead of stranding it under whatever
-            // they were just reading.
-            NSApp.activate(ignoringOtherApps: true)
-            #endif
+            // they were just reading. Nothing off the Mac.
+            AppActivation.bringToFront()
         }
         return true
     }

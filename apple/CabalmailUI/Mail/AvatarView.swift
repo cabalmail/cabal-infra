@@ -1,10 +1,5 @@
 import SwiftUI
 import CabalmailKit
-#if os(macOS)
-import AppKit
-#else
-import UIKit
-#endif
 
 /// Sender avatar shown next to the From line in `MessageDetailView`.
 ///
@@ -75,23 +70,13 @@ struct AvatarView: View {
 
     @ViewBuilder
     private func contactPhotoView(data: Data) -> some View {
-        #if os(macOS)
-        if let nsImage = NSImage(data: data) {
-            Image(nsImage: nsImage)
+        if let image = Image(platformImageData: data) {
+            image
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)
                 .clipShape(Circle())
         }
-        #else
-        if let uiImage = UIImage(data: data) {
-            Image(uiImage: uiImage)
-                .resizable()
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .clipShape(Circle())
-        }
-        #endif
     }
 
     @ViewBuilder

@@ -65,9 +65,7 @@ struct MessageSourceSheet: View {
             .inlineNavigationTitle()
             .toolbar { toolbarContent }
         }
-        #if os(macOS)
-        .frame(minWidth: 560, minHeight: 480)
-        #endif
+        .macSheetMinimumSize(width: 560, height: 480)
         .task { await load() }
     }
 
