@@ -438,9 +438,6 @@ extension AddressListView {
                 }
             }
         }
-        #if os(visionOS)
-        .contentShape(Rectangle())
-        .hoverEffect(.highlight)
-        #endif
+        .spatialHoverHighlight()
     }
 }

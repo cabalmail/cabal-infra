@@ -1174,12 +1174,15 @@ difference goes in one of two places:
 - **An API one platform lacks** goes behind an adapter in `Platform/`:
   one call the feature view makes on every platform, with the
   conditional inside it. `inlineNavigationTitle()`, `textEntry(_:)`,
-  `editButtonToolbar()`, the list and form style helpers, and
+  `editButtonToolbar()`, the list and form style helpers,
   `SheetForm` / `SheetSection` (a small form sheet's body: `MacSheetForm`
-  on macOS, a `Form` elsewhere) are adapters of this kind. A file that
-  wraps a
-  UIKit or AppKit view (`UIViewRepresentable`, `NSViewRepresentable` and
-  their view-controller forms) is an adapter too, wherever it lives.
+  on macOS, a `Form` elsewhere), `macSheetMinimumSize(width:height:)`,
+  `spatialHoverHighlight()` (a row's visionOS gaze highlight),
+  `Image(platformImageData:)`, `AppActivation.bringToFront()` and
+  `ContactsPrivacySettings.open()` are adapters of this kind. A file that
+  wraps a UIKit or AppKit view (`UIViewRepresentable`,
+  `NSViewRepresentable` and their view-controller forms) is an adapter
+  too, wherever it lives.
 
 `scripts/check-platform-conditionals.py` holds the line in CI, beside
 SwiftLint in `apple.yml`'s `kit-test` macOS leg, and on its own in
@@ -2728,9 +2731,10 @@ how tests record what is indexed without writing to the device's index.
 - **Toast system.** `AppState.toast` + `showToast(_:duration:)` carries
   transient success / warning messages; `ComposeView` publishes on send
   outcome (sent → success, queued → warning).
-- **visionOS hover.** `MessageListView` and `FolderListView` wrap row
-  content in `.contentShape(Rectangle()).hoverEffect(.highlight)` under
-  `#if os(visionOS)` so gaze focus visibly highlights rows without
+- **visionOS hover.** Message, sidebar and address rows apply
+  `spatialHoverHighlight()` (`Platform/SpatialHover.swift`), which is
+  `.contentShape(Rectangle()).hoverEffect(.highlight)` on visionOS and
+  nothing elsewhere, so gaze focus visibly highlights rows without
   changing iOS / macOS rendering.
 - **Debug Log.** `DebugLogView` (Settings → Debug Log) renders the live
   `DebugLogStore` tail with level chips, a Clear button, and a ShareLink

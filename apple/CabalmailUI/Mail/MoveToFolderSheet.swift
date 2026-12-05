@@ -33,9 +33,7 @@ struct MoveToFolderSheet: View {
                 }
                 .searchable(text: $search, prompt: "Filter folders")
         }
-        #if os(macOS)
-        .frame(minWidth: 360, minHeight: 460)
-        #endif
+        .macSheetMinimumSize(width: 360, height: 460)
         .task { await load() }
     }
 

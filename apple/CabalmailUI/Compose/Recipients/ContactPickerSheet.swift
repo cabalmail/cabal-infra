@@ -39,9 +39,7 @@ struct ContactPickerSheet: View {
         // the empty states render, making the picker look like it
         // returns nothing no matter what's typed. Mirrors the frame
         // `MoveToFolderSheet` already carries for the same reason.
-        #if os(macOS)
-        .frame(minWidth: 360, minHeight: 460)
-        #endif
+        .macSheetMinimumSize(width: 360, height: 460)
     }
 
     @ViewBuilder

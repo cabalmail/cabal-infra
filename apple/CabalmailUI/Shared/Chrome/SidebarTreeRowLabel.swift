@@ -66,14 +66,7 @@ struct SidebarTreeRowLabel<Trailing: View>: View {
             Spacer()
             trailing()
         }
-        #if os(visionOS)
-        // visionOS spatial UIs want an explicit hover affordance: eye
-        // tracking highlights the row before the user commits with a pinch,
-        // and the default list row doesn't provide that feedback out of the
-        // box. `.hoverEffect(.highlight)` matches Apple Mail on visionOS.
-        .contentShape(Rectangle())
-        .hoverEffect(.highlight)
-        #endif
+        .spatialHoverHighlight()
     }
 
     @ViewBuilder
