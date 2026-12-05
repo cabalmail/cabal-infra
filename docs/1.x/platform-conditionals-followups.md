@@ -21,14 +21,14 @@ Sources: every `#if` line in `apple/CabalmailUI/`, `apple/Cabalmail/` and `apple
 
 ## Progress
 
-This table and the **Status:** line under each work item are updated in the same PR as the work, so the next session reads where things stand instead of reconstructing it. Block counts are the lint's at `50e6022` (141 in all) unless a row says otherwise; at `5a4fa701c` (2026-11-09) the lint counts 129, in 53 files; at `9749687` (2026-12-04) 128 in 53, and 115 in 49 after FU-1 (#2680).
+This table and the **Status:** line under each work item are updated in the same PR as the work, so the next session reads where things stand instead of reconstructing it. Block counts are the lint's at `50e6022` (141 in all) unless a row says otherwise; at `5a4fa701c` (2026-11-09) the lint counts 129, in 53 files; at `9749687` (2026-12-04) 128 in 53, 115 in 49 after FU-1 (#2680), and 105 in 42 after FU-2 part A (#2686, 2026-12-05).
 
 Re-checked against `stage` at `5a4fa701c` (release 1.45.0) and GitHub on 2026-11-09. A row or Status line that still carries an earlier date was checked and did not change.
 
 | Work item | Status |
 |---|---|
 | FU-1: Dead and redundant gates | Done (2026-12-04): #2680 deleted 13 blocks and the two `canImport(WebKit)` guards; `AttachmentStrip.swift`'s three had moved into `Platform/` with #2292, and `FeedItemDetailView.swift`'s two moved to FU-12, since they are no longer dead. |
-| FU-2: Small Platform/ adapters | Not started (2026-10-15). 15 blocks. |
+| FU-2: Small Platform/ adapters | Partly done (2026-12-05): part A's 10 blocks went with #2686. Part B's 4 are not started; its fifth, the reader's split-button chevron, already reads `HostPlatform.splitControlsDrawChevron`. |
 | FU-3: Contacts and calendar sheets | Partly done (2026-10-31): 4 of 7 blocks left. `AttachmentStrip.swift`'s three moved into `Platform/` with #2292. The Contacts editor's four not started. |
 | FU-4: Private-window link handoff | Not started (2026-10-15). 5 blocks, plus `HTMLBodyView.swift:173` in an exempt wrapper file. |
 | FU-5: Compose window close gate | Not started (2026-10-15). 9 blocks. |
@@ -182,7 +182,7 @@ The ratchet's lint counts 142 of the 143 follow-up blocks, spread over 55 files.
 
 ### FU-2: Small Platform/ adapters
 
-**Status:** Not started (2026-10-15).
+**Status:** Partly done (2026-12-05). Part A, the ten blocks through `ContactsPickerAffordance.swift:77` below, went with #2686, by the routes under "Approach": `Image(platformImageData:)` in `Platform/PlatformImage.swift`, `.macSheetMinimumSize(width:height:)` in `Platform/SheetSizing.swift` (where FU-15's sizing rule can go too), `.spatialHoverHighlight()` in `Platform/SpatialHover.swift`, `AppActivation.bringToFront()` in `Platform/AppActivation.swift` (keeping `activate(ignoringOtherApps: true)`), and `ContactsPrivacySettings` moved unchanged into `Platform/SystemSettings.swift`. Part B has 4 blocks left: `ComposeWindowScene.swift`'s two, `MessageDetailView+DisposeOptions.swift`'s destructive tint and `MessageDetailView.swift`'s reader title. The chevron block (`DisposeOptions:70` below) is gone: `optionMenuIndicator` reads `HostPlatform.splitControlsDrawChevron`.
 
 **Goal:** Replace leaf modifiers and one-call OS APIs with small adapters and HostPlatform-keyed policies.
 
