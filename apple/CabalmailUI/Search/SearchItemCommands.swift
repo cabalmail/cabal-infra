@@ -52,6 +52,7 @@ struct SearchItemCommands: ViewModifier {
             }
             .sheet(item: $moving) { envelope in
                 moveSheet(for: envelope)
+                    .windowShapedSheet()
             }
     }
 

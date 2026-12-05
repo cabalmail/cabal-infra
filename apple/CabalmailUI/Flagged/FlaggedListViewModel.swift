@@ -57,6 +57,10 @@ final class FlaggedListViewModel {
     /// scrolls to the top.
     private(set) var listEpoch = 0
     private(set) var removals = FlaggedRemovals()
+    /// Where the reader's open row last sat among the rows, for Previous
+    /// and Next once it has left them (`answersItemSteps`). On the model,
+    /// so the list built again across a fold keeps it.
+    var stepPlace: ListStepPolicy.Place<ItemRef>?
     /// The mail request in flight; a pick or a refresh replaces it.
     private(set) var mailTask: Task<Void, Never>?
 

@@ -119,6 +119,18 @@ struct FlaggedListView: View {
             .onChange(of: model.listEpoch) {
                 if let first = model.page.rows.first { proxy.scrollTo(first.ref, anchor: .top) }
             }
+            // The reader's Previous and Next, across both media as the
+            // rows run.
+            .answersItemSteps(
+                rows: model.page.rows.map(\.ref),
+                open: selection?.ref,
+                place: Bindable(model).stepPlace,
+                proxy: proxy,
+                select: { ref in
+                    if let row = model.row(for: ref) { selection = row }
+                },
+                loadMore: { model.loadMore() }
+            )
         }
         .onChange(of: selection?.ref) { previous, opened in
             // A new item opening, not the same one refreshed below.

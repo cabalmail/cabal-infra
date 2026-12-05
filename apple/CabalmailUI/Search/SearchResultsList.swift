@@ -29,14 +29,27 @@ struct SearchResultsList: View {
 
     var body: some View {
         let sections = SearchSections(model: model, place: place, isOffline: isOffline)
-        Group {
-            if place.submitted == nil {
-                unsubmitted
-            } else if sections.nothingMatched {
-                nothingMatched
-            } else {
-                list(sections)
+        ScrollViewReader { proxy in
+            Group {
+                if place.submitted == nil {
+                    unsubmitted
+                } else if sections.nothingMatched {
+                    nothingMatched
+                } else {
+                    list(sections)
+                }
             }
+            // The reader's Previous and Next. Reported whatever is listed,
+            // so a search with no rows dims them rather than leaving the
+            // last list's report up.
+            .answersItemSteps(
+                rows: sections.rows,
+                open: openRef,
+                place: Bindable(place).stepPlace,
+                proxy: proxy,
+                select: { open($0) },
+                loadMore: { loadMoreArticles() }
+            )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -102,9 +115,21 @@ struct SearchResultsList: View {
     /// a message or an article and never both.
     private var refSelection: Binding<ItemRef?> {
         Binding(
-            get: { selection.map { .mail(model.rowRef(for: $0)) } ?? article?.ref },
+            get: { openRef },
             set: { ref in open(ref) }
         )
+    }
+
+    /// What is open, by its row's identity.
+    private var openRef: ItemRef? {
+        selection.map { .mail(model.rowRef(for: $0)) } ?? article?.ref
+    }
+
+    /// The next page of articles, as reaching the end of the list asks for
+    /// it. Only under Feeds: All lists the first matches alone.
+    private func loadMoreArticles() {
+        guard place.scope == .feeds else { return }
+        Task { await place.feeds.loadMore(in: place.feedStore) }
     }
 
     private func open(_ ref: ItemRef?) {
@@ -198,6 +223,12 @@ struct SearchSections {
     let mail: MailSectionStatus
     let feeds: FeedSectionStatus
     let scope: SearchScope
+    /// The rows the list draws, by identity and in its order: what
+    /// Previous and Next step through. Under All, the Mail section's first
+    /// matches and then the Feeds section's; under Feeds, every article
+    /// loaded. A section that shows a line in place of its rows lists
+    /// none, and nothing is listed before a search is submitted.
+    let rows: [ItemRef]
 
     init(model: MessageListViewModel, place: SearchPlace, isOffline: Bool) {
         scope = place.scope
@@ -210,6 +241,12 @@ struct SearchSections {
             plan: place.feedPlan, loaded: place.feeds.loaded, failed: place.feeds.failed,
             rowCount: place.feeds.rows.count, total: place.feeds.total
         )
+        var rows: [ItemRef] = []
+        if place.submitted != nil {
+            if scope == .all, case .rows = mail { rows += Self.mailHits(in: model).map(\.id) }
+            if case .rows = feeds { rows += SearchFeedSectionRows.rows(of: place).map(\.ref) }
+        }
+        self.rows = rows
     }
 
     /// Whether every section in scope answered with nothing, so the screen
