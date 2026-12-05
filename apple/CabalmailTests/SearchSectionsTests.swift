@@ -101,6 +101,40 @@ final class SearchSectionsTests: XCTestCase {
         XCTAssertEqual(SearchFeedSectionRows.rows(of: place).count, 9)
     }
 
+    // MARK: What Previous and Next step through
+
+    /// The rows in the list's order: under All the Mail section's and then
+    /// the Feeds section's, so a step from the last message lands on the
+    /// first article, as the list's own arrows go.
+    func testTheRowsRunThroughTheMailSectionAndThenTheFeedsSection() async throws {
+        await fixture.submit("ferry")
+
+        XCTAssertEqual(place.feeds.rows.map(\.itemId), ["new", "old"])
+        let articles = place.feeds.rows.map(\.ref)
+        let messages = ([4, 3] as [UInt32]).map { ItemRef.mail(MessageRef(folder: "INBOX", uid: $0)) }
+        XCTAssertEqual(fixture.sections().rows, messages + articles)
+
+        await place.pick(.feeds)
+        XCTAssertEqual(fixture.sections().rows, articles, "under Feeds the messages are not listed")
+    }
+
+    /// A section showing a line in place of its rows lists none to step
+    /// to, and nothing is listed before a search is submitted.
+    func testOnlyTheRowsOnScreenAreStepped() async throws {
+        fixture.model.searchQuery = "ferry"
+        XCTAssertEqual(fixture.sections().rows, [], "typed, not submitted")
+
+        let stranded = try await SearchFixture()
+        defer { stranded.tearDown() }
+        try await stranded.addArticle("a", day: 3, title: "Ferry timetable")
+        // Nothing is scripted for this fixture's mail client, so its search throws.
+        await stranded.submit("ferry")
+
+        XCTAssertEqual(stranded.sections().mail, .failed(offline: false))
+        XCTAssertEqual(stranded.sections().rows, stranded.place.feeds.rows.map(\.ref))
+        XCTAssertEqual(stranded.sections().rows.count, 1)
+    }
+
     func testTheFiltersBadgeCountsOnlyWhatTheScopeOffers() {
         var filters = MessageSearchFilters()
         filters.from = "port@example.com"

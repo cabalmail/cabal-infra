@@ -44,6 +44,7 @@ struct FlaggedItemCommands: ViewModifier {
             }
             .sheet(item: $moveCandidate) { candidate in
                 moveSheet(for: candidate)
+                    .windowShapedSheet()
             }
     }
 

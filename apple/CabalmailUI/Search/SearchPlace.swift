@@ -25,6 +25,11 @@ final class SearchPlace {
     /// column shows it. The Search tab pushes its own.
     var openArticle: RssItem?
     let feeds = FeedSearchSession()
+    /// Where the reader's open row last sat among the sectioned results,
+    /// for Previous and Next once it has left them (`answersItemSteps`).
+    /// Here rather than on the list, so the list built again across a
+    /// fold keeps it.
+    var stepPlace: ListStepPolicy.Place<ItemRef>?
 
     /// The window's search model, attached when the navigator makes it.
     @ObservationIgnored private(set) weak var model: MessageListViewModel?
@@ -126,13 +131,14 @@ final class SearchPlace {
         await model.runSearch(resetFilterTab: false, rerun: model.search.submittedQuery == submitted)
     }
 
-    /// The search was cleared: the pick, the term, the feed half and the
-    /// open article go. The mail half is cleared by whoever cleared the
+    /// The search was cleared: the pick, the term, the feed half, the
+    /// open article and where the open row sat go. The mail half is cleared by whoever cleared the
     /// search (`MessageListViewModel.clearSearch`).
     func searchEnded() {
         scopeState.searchEnded()
         submitted = nil
         openArticle = nil
+        stepPlace = nil
         feeds.clear()
     }
 
