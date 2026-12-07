@@ -5,15 +5,15 @@
 
 [versions]
 agp = "9.5.3"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 # KSP2 (2.3.x+) versions independently of Kotlin; check the KSP release notes for
 # the supported Kotlin range when bumping either.
-ksp = "2.3.14"
+ksp = "2.3.15"
 ktlint = "14.2.0"
 coreKtx = "1.19.1"
 lifecycle = "2.9.0"
 activityCompose = "1.13.0"
-composeBom = "2026.11.01"
+composeBom = "2026.12.00"
 coroutines = "1.11.0"
 serialization = "1.13.0"
 ktor = "3.6.2"
