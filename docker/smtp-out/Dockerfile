@@ -1,4 +1,4 @@
-FROM amazonlinux:2023@sha256:edd3297df7d444ab9a7896b763d5305d4bab57d2fb3943e831c1713b97d32d9d
+FROM amazonlinux:2023@sha256:3d8551cc614021b91b8079a8924cc32b8e95c556da686740db2ac38dec438987
 
 # System packages
 # AL2023 pins $releasever to the base image's own release snapshot, so
