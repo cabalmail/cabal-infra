@@ -1,6 +1,6 @@
 '''Unit tests for helper.received_inbound_tls and its place in
-envelope_dict: the top of a message's Received chain becomes the
-`inbound_tls` badge model the clients render (docs/inbound-tls.md).
+envelope_dict: a message's Received chain becomes the `inbound_tls` badge
+model the clients render (docs/inbound-tls.md).
 
 No pytest harness in this repo; run under the stdlib:
 
@@ -123,10 +123,88 @@ NEW_SMTP_IN_PLAIN = OLD_SMTP_IN_PLAIN.replace(
     'by ip-10-64-17-201.ec2.internal', 'by smtp-in.example.net')
 
 
+NEW_SMTP_IN_TLS13 = (
+    'Received: from mta.example.org (mta.example.org [192.0.2.9])\n'
+    '\tby smtp-in.example.net (8.18.2/8.18.2) with ESMTPS id 6B46s1eX035605\n'
+    '\t(version=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384 bits=256 verify=NO)\n'
+    '\tfor <a@b.example.com>; Fri, 4 Dec 2026 06:54:07 GMT\n')
+
+# The sender's side of a chain, below smtp-in's field, in the shapes the
+# common MTAs write. A hop counts only from a publicly routable address, so
+# these use addresses from large providers' published mail ranges rather
+# than the documentation ranges, which are not global; names are
+# placeholders.
+SENDMAIL_TLS12 = (
+    'Received: from relay.example.org (relay.example.org [17.58.63.10])\n'
+    '\tby mta.example.org (8.18.2/8.18.2) with ESMTPS id 6B46s0aa000001\n'
+    '\t(version=TLSv1.2 cipher=ECDHE-ECDSA-AES256-GCM-SHA384 bits=256 verify=NO)\n'
+    '\tfor <a@b.example.com>; Fri, 4 Dec 2026 06:54:06 GMT\n')
+MICROSOFT_TLS12 = (
+    'Received: from DM6PR00MB0001.namprd00.prod.example.com (2603:10b6:5:3e4::12) by\n'
+    ' SA1PR00MB0002.namprd00.prod.example.com (2603:10b6:806:1::5) with\n'
+    ' Microsoft SMTP Server (version=TLS1_2,\n'
+    ' cipher=TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384) id 15.20.8207.18; Fri, 4 Dec\n'
+    ' 2026 06:54:05 +0000\n')
+MICROSOFT_TLS13 = MICROSOFT_TLS12.replace('TLS1_2', 'TLS1_3').replace(
+    'TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384', 'TLS_AES_256_GCM_SHA384')
+MICROSOFT_NO_VERSION = (
+    'Received: from DM6PR00MB0003.namprd00.prod.example.com (2603:10b6:5:3e4::13) by\n'
+    ' DM6PR00MB0001.namprd00.prod.example.com (2603:10b6:5:3e4::12) with\n'
+    ' Microsoft SMTP Server id 15.20.8207.18; Fri, 4 Dec 2026 06:54:04 +0000\n')
+GMAIL_INJECTION = (
+    'Received: by 2002:a05:6a20:9b8f:b0:1a2:3b4c:5d6e with SMTP id abc123;\n'
+    '        Fri, 4 Dec 2026 06:54:03 -0800 (PST)\n')
+LOOPBACK_ESMTP = (
+    'Received: from localhost (localhost [127.0.0.1])\n'
+    '\tby mta.example.org (Postfix) with ESMTP id 4Q1abc\n'
+    '\tfor <a@b.example.com>; Fri, 4 Dec 2026 06:54:02 +0000 (UTC)\n')
+PRIVATE_ESMTP = LOOPBACK_ESMTP.replace(
+    'from localhost (localhost [127.0.0.1])', 'from app01.internal (app01.internal [10.20.30.40])')
+PUBLIC_ESMTP = LOOPBACK_ESMTP.replace(
+    'from localhost (localhost [127.0.0.1])', 'from mail.example.org (mail.example.org [40.107.22.95])')
+# A client's submission: a private HELO literal, then the address the
+# server saw, which is the one that counts.
+CLIENT_ESMTPA = (
+    'Received: from [192.168.1.5] (cpe.example.net [17.1.2.3])\n'
+    '\tby mta.example.org (Postfix) with ESMTPA id 4Q1abd\n'
+    '\tfor <a@b.example.com>; Fri, 4 Dec 2026 06:54:01 +0000 (UTC)\n')
+# Postfix writes its TLS clause, which itself says "with cipher", before "by".
+POSTFIX_TLS12 = (
+    'Received: from mail.example.org (mail.example.org [40.107.22.95])\n'
+    '\t(using TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits))\n'
+    '\t(No client certificate requested)\n'
+    '\tby mta.example.org (Postfix) with ESMTPS id 4Q1abe\n'
+    '\tfor <a@b.example.com>; Fri, 4 Dec 2026 06:54:00 +0000 (UTC)\n')
+POSTFIX_TLS13 = POSTFIX_TLS12.replace(
+    'TLSv1.2 with cipher ECDHE-RSA-AES256-GCM-SHA384 (256/256 bits)',
+    'TLSv1.3 with cipher TLS_AES_256_GCM_SHA384 (256/256 bits)\n'
+    '\t key-exchange X25519 server-signature RSA-PSS (2048 bits) server-digest SHA256')
+EXIM_TLS12 = (
+    'Received: from host.example.org ([40.107.22.96]:41234 helo=host.example.org)\n'
+    '\tby mx.example.org with esmtps (TLS1.2:ECDHE_RSA_AES_256_GCM_SHA384:256)\n'
+    '\t(Exim 4.90_1) (envelope-from <x@example.org>) id 1abc-0001-AB\n'
+    '\tfor a@b.example.com; Fri, 04 Dec 2026 06:53:59 +0000\n')
+EXIM_TLS13 = (
+    'Received: from host.example.org ([40.107.22.96]:41234 helo=host.example.org)\n'
+    '\tby mx.example.org with esmtps (TLS1.3) tls TLS_AES_256_GCM_SHA384\n'
+    '\t(Exim 4.97) (envelope-from <x@example.org>) id 1abc-0002-AB\n'
+    '\tfor a@b.example.com; Fri, 04 Dec 2026 06:53:58 +0000\n')
+
+
 def _with_clause(clause):
     '''An old-smtp-in chain whose MX hop carries the given TLS clause.'''
     return _chain(IMAP_FROM_OLD_SMTP_IN, OLD_SMTP_IN_TLS12.replace(
         '(version=TLSv1.2 cipher=ECDHE-ECDSA-CHACHA20-POLY1305 bits=256 verify=NO)', clause))
+
+
+def _earlier(*hops):
+    '''What a TLS 1.3 delivery into smtp-in says of the given earlier hops.'''
+    return helper.received_inbound_tls(
+        _chain(IMAP_FROM_NEW_SMTP_IN, NEW_SMTP_IN_TLS13, *hops))['earlier']
+
+
+_WEAK_12 = {"tls": True, "version": "TLSv1.2", "badge": "weak"}
+_PLAINTEXT = {"tls": False, "badge": "plaintext"}
 
 
 class TlsTierTest(unittest.TestCase):
@@ -137,7 +215,7 @@ class TlsTierTest(unittest.TestCase):
             helper.received_inbound_tls(_with_clause(
                 '(version=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384 bits=256 verify=NO)')),
             {"tls": True, "version": "TLSv1.3", "cipher": "TLS_AES_256_GCM_SHA384",
-             "bits": 256, "badge": None})
+             "bits": 256, "badge": None, "earlier": None})
 
     def test_below_tls13_is_weak(self):
         for version in ('TLSv1.2', 'TLSv1.1', 'TLSv1', 'SSLv3'):
@@ -172,12 +250,12 @@ class ReceivedChainTest(unittest.TestCase):
         self.assertEqual(
             helper.received_inbound_tls(_chain(IMAP_FROM_OLD_SMTP_IN, OLD_SMTP_IN_TLS12)),
             {"tls": True, "version": "TLSv1.2", "cipher": "ECDHE-ECDSA-CHACHA20-POLY1305",
-             "bits": 256, "badge": "weak"})
+             "bits": 256, "badge": "weak", "earlier": None})
 
     def test_old_inbound_plaintext(self):
         self.assertEqual(
             helper.received_inbound_tls(_chain(IMAP_FROM_OLD_SMTP_IN, OLD_SMTP_IN_PLAIN)),
-            {"tls": False, "badge": "plaintext"})
+            {"tls": False, "badge": "plaintext", "earlier": None})
 
     def test_prod_to_stage_tls13_has_no_badge(self):
         built = helper.received_inbound_tls(_chain(
@@ -188,7 +266,14 @@ class ReceivedChainTest(unittest.TestCase):
     def test_mail_through_renamed_smtp_in(self):
         self.assertEqual(
             helper.received_inbound_tls(_chain(IMAP_FROM_NEW_SMTP_IN, NEW_SMTP_IN_PLAIN)),
-            {"tls": False, "badge": "plaintext"})
+            {"tls": False, "badge": "plaintext", "earlier": None})
+
+    def test_utf8_and_lmtp_names_for_plain_smtp(self):
+        for protocol in ('UTF8SMTP', 'UTF8SMTPA', 'LMTP'):
+            with self.subTest(protocol=protocol):
+                hop = OLD_SMTP_IN_PLAIN.replace('with ESMTP', f'with {protocol}')
+                self.assertEqual(helper.received_inbound_tls(
+                    _chain(IMAP_FROM_OLD_SMTP_IN, hop))['badge'], 'plaintext')
 
     def test_internal_mail_has_no_badge(self):
         # Negative control for the hop rule: reading the second field
@@ -242,6 +327,122 @@ class ReceivedChainTest(unittest.TestCase):
         self.assertIsNone(helper.received_inbound_tls(_chain(IMAP_FROM_OLD_SMTP_IN)))
 
 
+class EarlierHopTest(unittest.TestCase):
+    '''What the sender's side of a chain admits to.'''
+
+    def test_weak_tls_admissions_in_each_mtas_shape(self):
+        for name, hop in (('sendmail', SENDMAIL_TLS12), ('microsoft', MICROSOFT_TLS12),
+                          ('postfix', POSTFIX_TLS12), ('exim', EXIM_TLS12)):
+            with self.subTest(mta=name):
+                self.assertEqual(_earlier(hop), _WEAK_12)
+
+    def test_the_last_hop_is_still_reported_alongside(self):
+        built = helper.received_inbound_tls(
+            _chain(IMAP_FROM_NEW_SMTP_IN, NEW_SMTP_IN_TLS13, SENDMAIL_TLS12))
+        self.assertEqual(built['version'], 'TLSv1.3')
+        self.assertIsNone(built['badge'])
+        self.assertEqual(built['earlier'], _WEAK_12)
+
+    def test_claims_of_tls13_admit_nothing(self):
+        for name, hop in (('microsoft', MICROSOFT_TLS13), ('postfix', POSTFIX_TLS13),
+                          ('exim', EXIM_TLS13)):
+            with self.subTest(mta=name):
+                self.assertIsNone(_earlier(hop))
+
+    def test_plaintext_from_a_public_address(self):
+        self.assertEqual(_earlier(PUBLIC_ESMTP), _PLAINTEXT)
+        self.assertEqual(_earlier(PUBLIC_ESMTP.replace(
+            '[40.107.22.95]', '[IPv6:2603:10b6:5:3e4::12]')), _PLAINTEXT)
+
+    def test_a_client_submitting_without_tls(self):
+        # The HELO literal is private and comes first; the address the
+        # server saw comes last and decides.
+        self.assertEqual(_earlier(CLIENT_ESMTPA), _PLAINTEXT)
+
+    def test_hops_that_crossed_no_shared_network_admit_nothing(self):
+        # Negative controls for the address rule: the same hop from a
+        # public address is plaintext (test_plaintext_from_a_public_address).
+        self.assertIsNone(_earlier(LOOPBACK_ESMTP))
+        self.assertIsNone(_earlier(PRIVATE_ESMTP))
+        self.assertIsNone(_earlier(LOOPBACK_ESMTP.replace(
+            '[127.0.0.1]', '[IPv6:::1]')))
+        self.assertIsNone(_earlier(SENDMAIL_TLS12.replace('[17.58.63.10]', '[10.1.2.3]')))
+
+    def test_a_hop_without_a_connection_admits_nothing(self):
+        self.assertIsNone(_earlier(GMAIL_INJECTION))
+        self.assertIsNone(_earlier('Received: (qmail 4242 invoked by uid 0); 4 Dec 2026\n'))
+        self.assertIsNone(_earlier(PUBLIC_ESMTP.replace(
+            ' (mail.example.org [40.107.22.95])', '')))
+
+    def test_exim_helo_is_the_clients_word(self):
+        loopback = ('Received: from localhost ([127.0.0.1]:41234 helo=[17.1.2.3])\n'
+                    '\tby mx.example.org with esmtp (Exim 4.97) id 1abc-0003-AB;\n'
+                    '\tFri, 04 Dec 2026 06:53:57 +0000\n')
+        self.assertIsNone(_earlier(loopback))
+        # Positive control: the same hop from the public address admits it.
+        self.assertEqual(_earlier(loopback.replace(
+            'localhost ([127.0.0.1]:41234 helo=[17.1.2.3])',
+            '[17.1.2.3] (port=41234 helo=localhost)')), _PLAINTEXT)
+
+    def test_protocols_that_name_no_session_admit_nothing(self):
+        self.assertIsNone(_earlier(MICROSOFT_NO_VERSION))
+        self.assertIsNone(_earlier(PUBLIC_ESMTP.replace('with ESMTP', 'with HTTP')))
+        self.assertIsNone(_earlier(PUBLIC_ESMTP.replace('with ESMTP', 'with ESMTPS')))
+        self.assertIsNone(_earlier(PUBLIC_ESMTP.replace('with ESMTP', 'with ESMTPSA')))
+
+    def test_postfixs_with_cipher_is_not_the_protocol(self):
+        # Postfix's clause comes before "by" and says "with cipher". With
+        # its version hidden, the protocol decides, and the protocol is the
+        # "with" after "by", not the clause's.
+        unversioned = POSTFIX_TLS12.replace('using TLSv1.2 with', 'using (hidden) with')
+        self.assertIsNone(_earlier(unversioned))
+        self.assertEqual(_earlier(unversioned.replace('with ESMTPS', 'with ESMTP')), _PLAINTEXT)
+
+    def test_a_hostname_is_not_a_version(self):
+        self.assertIsNone(_earlier(
+            SENDMAIL_TLS12.replace('relay.example.org (relay.example.org', 'tls1.example.org (tls1.example.org')
+            .replace('\t(version=TLSv1.2 cipher=ECDHE-ECDSA-AES256-GCM-SHA384 bits=256 verify=NO)\n', '')))
+
+    def test_versions_are_written_one_way(self):
+        for wire, written in (('TLS1_0', 'TLSv1.0'), ('TLS1_1', 'TLSv1.1'), ('TLS1_2', 'TLSv1.2')):
+            with self.subTest(wire=wire):
+                self.assertEqual(_earlier(MICROSOFT_TLS12.replace('TLS1_2', wire))['version'], written)
+        for wire, written in (('TLSv1', 'TLSv1.0'), ('SSLv3', 'SSLv3')):
+            with self.subTest(wire=wire):
+                self.assertEqual(_earlier(SENDMAIL_TLS12.replace('TLSv1.2', wire))['version'], written)
+
+    def test_the_worst_admission_wins(self):
+        tls10 = MICROSOFT_TLS12.replace('TLS1_2', 'TLS1_0')
+        self.assertEqual(_earlier(SENDMAIL_TLS12, tls10, POSTFIX_TLS13)['version'], 'TLSv1.0')
+        self.assertEqual(_earlier(tls10, SENDMAIL_TLS12)['version'], 'TLSv1.0')
+        self.assertEqual(_earlier(SENDMAIL_TLS12, PUBLIC_ESMTP, tls10), _PLAINTEXT)
+        self.assertEqual(_earlier(SENDMAIL_TLS12.replace('TLSv1.2', 'SSLv3'), tls10)['version'], 'SSLv3')
+
+    def test_a_good_claim_does_not_hide_a_bad_one(self):
+        self.assertEqual(_earlier(MICROSOFT_TLS13, LOOPBACK_ESMTP, SENDMAIL_TLS12, GMAIL_INJECTION),
+                         _WEAK_12)
+
+    def test_a_plaintext_last_hop_carries_earlier_admissions(self):
+        built = helper.received_inbound_tls(
+            _chain(IMAP_FROM_NEW_SMTP_IN, NEW_SMTP_IN_PLAIN, SENDMAIL_TLS12))
+        self.assertEqual(built['badge'], 'plaintext')
+        self.assertEqual(built['earlier'], _WEAK_12)
+
+    def test_an_earlier_field_cut_by_the_window_is_not_read(self):
+        # "with ESMTPS" cut to "with ESMTP" must not read as plaintext.
+        hop = PUBLIC_ESMTP.replace('with ESMTP', 'with ESMTPS')
+        hop = hop[:hop.index('S id 4Q1abc')]
+        raw = _chain(IMAP_FROM_NEW_SMTP_IN, NEW_SMTP_IN_TLS13, hop)
+        with mock.patch.object(helper, 'ENVELOPE_RECEIVED_LIMIT', len(raw)):
+            self.assertIsNone(helper.received_inbound_tls(raw)['earlier'])
+        # Positive control: the same bytes, not at the window's edge, do read.
+        self.assertEqual(helper.received_inbound_tls(raw)['earlier'], _PLAINTEXT)
+
+    def test_internal_mail_reads_no_earlier_hops(self):
+        self.assertIsNone(helper.received_inbound_tls(
+            _chain(IMAP_FROM_SMTP_OUT, SMTP_OUT_LOOPBACK, PUBLIC_ESMTP)))
+
+
 class EnvelopeInboundTlsTest(unittest.TestCase):
     '''envelope_dict reads inbound_tls from the partial Received section.'''
 
@@ -268,6 +469,12 @@ class EnvelopeInboundTlsTest(unittest.TestCase):
             b'X-Priority: 1\r\n', _chain(IMAP_FROM_OLD_SMTP_IN, OLD_SMTP_IN_TLS12)))
         self.assertEqual(built['inbound_tls']['badge'], 'weak')
         self.assertEqual(built['priority'], ['priority-1'])
+
+    def test_inbound_envelope_carries_earlier_admissions(self):
+        built = helper.envelope_dict(7, self._entry(
+            b'', _chain(IMAP_FROM_NEW_SMTP_IN, NEW_SMTP_IN_TLS13, MICROSOFT_TLS12)))
+        self.assertIsNone(built['inbound_tls']['badge'])
+        self.assertEqual(built['inbound_tls']['earlier'], _WEAK_12)
 
     def test_a_sender_supplied_header_is_not_read(self):
         # Nothing writes X-Cabal-Inbound-TLS; a copy in the message is the

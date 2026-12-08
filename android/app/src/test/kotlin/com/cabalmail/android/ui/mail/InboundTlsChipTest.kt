@@ -8,14 +8,19 @@ import org.junit.jupiter.api.Test
 
 /**
  * The reader's transport-encryption chip (docs/inbound-tls.md): red for an
- * unencrypted arrival, amber for a weak one, and the TalkBack text that
- * says why.
+ * unencrypted arrival, amber for a weak one, whichever hop it is about, and
+ * the TalkBack text that says why and whose report it is.
  */
 class InboundTlsChipTest {
+    private val last = InboundTlsWarning.Hop.Last
+    private val earlier = InboundTlsWarning.Hop.Earlier
+
     @Test
     fun `plaintext is danger and weak is a warning`() {
-        assertEquals(HeaderChipTone.Danger, inboundTlsChipTone(InboundTlsWarning.Plaintext))
-        assertEquals(HeaderChipTone.Warning, inboundTlsChipTone(InboundTlsWarning.Weak("1.2", 256)))
+        assertEquals(HeaderChipTone.Danger, inboundTlsChipTone(InboundTlsWarning.Plaintext(last)))
+        assertEquals(HeaderChipTone.Warning, inboundTlsChipTone(InboundTlsWarning.Weak("1.2", 256, last)))
+        assertEquals(HeaderChipTone.Danger, inboundTlsChipTone(InboundTlsWarning.Plaintext(earlier)))
+        assertEquals(HeaderChipTone.Warning, inboundTlsChipTone(InboundTlsWarning.Weak("1.2", null, earlier)))
     }
 
     @Test
@@ -27,14 +32,30 @@ class InboundTlsChipTest {
 
     @Test
     fun `each warning has its own description`() {
-        assertEquals(R.string.inbound_tls_plaintext_description, inboundTlsDescriptionRes(InboundTlsWarning.Plaintext))
+        assertEquals(
+            R.string.inbound_tls_plaintext_description,
+            inboundTlsDescriptionRes(InboundTlsWarning.Plaintext(last)),
+        )
         assertEquals(
             R.string.inbound_tls_weak_description,
-            inboundTlsDescriptionRes(InboundTlsWarning.Weak("1.2", 256)),
+            inboundTlsDescriptionRes(InboundTlsWarning.Weak("1.2", 256, last)),
         )
         assertEquals(
             R.string.inbound_tls_short_key_description,
-            inboundTlsDescriptionRes(InboundTlsWarning.Weak("1.3", 112)),
+            inboundTlsDescriptionRes(InboundTlsWarning.Weak("1.3", 112, last)),
+        )
+        assertEquals(
+            R.string.inbound_tls_earlier_plaintext_description,
+            inboundTlsDescriptionRes(InboundTlsWarning.Plaintext(earlier)),
+        )
+        assertEquals(
+            R.string.inbound_tls_earlier_weak_description,
+            inboundTlsDescriptionRes(InboundTlsWarning.Weak("1.2", null, earlier)),
+        )
+        // An earlier hop's report never names a key, even one that looks short.
+        assertEquals(
+            R.string.inbound_tls_earlier_weak_description,
+            inboundTlsDescriptionRes(InboundTlsWarning.Weak("1.3", 112, earlier)),
         )
     }
 
