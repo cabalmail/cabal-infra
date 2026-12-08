@@ -1,1 +1,0 @@
-- **cross-spawn 7.1.2.** Lockfile bump for the React admin app and the browser extensions, resolving a Windows command-injection advisory (CVE-2026-137199) in a transitive development dependency.
