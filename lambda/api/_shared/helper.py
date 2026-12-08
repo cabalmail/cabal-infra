@@ -10,6 +10,7 @@ import base64
 import email
 import functools
 import io
+import ipaddress
 import json
 import logging
 import os
@@ -1419,13 +1420,15 @@ def key_exists(bucket, key):
 ENVELOPE_HEADER_FIELDS_KEY = \
     'BODY[HEADER.FIELDS (X-PRIORITY REFERENCES AUTHENTICATION-RESULTS)]'
 
-# The top of the Received chain, for inbound_tls (docs/inbound-tls.md). A
-# partial fetch: only the top two fields are read, and they run to roughly
-# 600 bytes. Dovecot answers a partial request under the key with only the
-# origin octet, so the request and the lookup differ.
-ENVELOPE_RECEIVED_FETCH = 'BODY[HEADER.FIELDS (RECEIVED)]<0.2048>'
+# The Received chain, for inbound_tls (docs/inbound-tls.md). A partial
+# fetch: the top two fields, which are ours, run to roughly 600 bytes, and
+# the sender's side of the chain below them, read only for what it admits,
+# seldom passes 5 KB even on Microsoft 365's long internal chains. Dovecot
+# answers a partial request under the key with only the origin octet, so
+# the request and the lookup differ.
+ENVELOPE_RECEIVED_FETCH = 'BODY[HEADER.FIELDS (RECEIVED)]<0.8192>'
 ENVELOPE_RECEIVED_KEY = b'BODY[HEADER.FIELDS (RECEIVED)]<0>'
-ENVELOPE_RECEIVED_LIMIT = 2048
+ENVELOPE_RECEIVED_LIMIT = 8192
 
 ENVELOPE_FETCH_KEYS = [
     'ENVELOPE', 'FLAGS', 'BODYSTRUCTURE', ENVELOPE_HEADER_FIELDS_KEY,
@@ -1496,6 +1499,26 @@ _RECEIVED_TLS_RE = re.compile(
     r'\(version=(\S+)\s+cipher=(\S+)\s+bits=(\d+)\b', re.IGNORECASE)
 _TLS_VERSION_RE = re.compile(r'^(?:TLSv(\d+)(?:\.(\d+))?|SSLv\d+)$')
 _CIPHER_RE = re.compile(r'^[A-Za-z0-9._+-]{1,64}$')
+# The protocols RFC 3848 and RFC 6531 name for a session without TLS.
+_PLAINTEXT_PROTOCOLS = frozenset((
+    'SMTP', 'ESMTP', 'ESMTPA', 'LMTP', 'LMTPA',
+    'UTF8SMTP', 'UTF8SMTPA', 'UTF8LMTP', 'UTF8LMTPA'))
+# What an earlier hop's field can admit to (see _earlier_admission). The
+# from-clause runs to the first "by"; Exim's helo= is the client's own word
+# and is dropped before addresses are read. A TLS version is read from the
+# clause shapes MTAs write: "version=TLSv1.2" (sendmail), "version=TLS1_2"
+# (Microsoft, Google), "(using TLSv1.2 with cipher" (Postfix), and "(TLS1.2)"
+# or "(TLSv1.2:cipher:bits)" (Exim).
+_FROM_CLAUSE_RE = re.compile(r'^from\s+(.*?)\s+by\s', re.IGNORECASE)
+_HELO_ARG_RE = re.compile(r'\bhelo=\S+', re.IGNORECASE)
+_ADDRESS_RE = re.compile(r'[\[(](?:IPv6:)?([0-9a-f.:]+)[\])]', re.IGNORECASE)
+_ADMITTED_TLS_RE = re.compile(
+    r'(?:\bversion=|\(using\s+|\()'
+    r'(?:TLS[v-]?(\d{1,2})(?:[._](\d{1,2}))?|SSLv(\d{1,2}))(?=[\s,):])',
+    re.IGNORECASE)
+# Orders below every (major, minor) a TLS or SSL version reads as, so the
+# weakest admission is the min() of a chain's.
+_ADMITS_PLAINTEXT = (-1, -1)
 
 
 def received_inbound_tls(raw):
@@ -1504,10 +1527,12 @@ def received_inbound_tls(raw):
     Returns None when the message did not arrive from the internet through
     smtp-in (mail between Cabalmail addresses, Sent copies, drafts, anything
     appended rather than delivered) or its hop cannot be read;
-    {"tls": False, "badge": "plaintext"} for a plain-SMTP hop; and for a
-    TLS hop {"tls": True, "version", "cipher", "bits", "badge"}, where
-    badge is "weak" below TLS 1.3 or 128 bits and None otherwise. Clients
-    render None as no badge, which is not a pass.
+    {"tls": False, "badge": "plaintext", "earlier"} for a plain-SMTP hop;
+    and for a TLS hop {"tls": True, "version", "cipher", "bits", "badge",
+    "earlier"}, where badge is "weak" below TLS 1.3 or 128 bits and None
+    otherwise. "earlier" is what the hops before smtp-in admit to (see
+    _earlier_admission), or None. Clients render None as no badge, which
+    is not a pass.
 
     Which hop. Received[0] is imap's record of the relay hop, so its "by"
     host is an imap task, and Received[1] is the relay's own record of the
@@ -1534,14 +1559,23 @@ def received_inbound_tls(raw):
     badge only warns, so a chain that did match could only make such a
     message look worse.
     '''
-    relay_hop = _delivered_relay_hop(raw)
-    if relay_hop is None:
+    chain = _delivered_chain(raw)
+    if chain is None:
         return None
+    session = _relay_session(chain[1])
+    if session is not None:
+        session["earlier"] = _earlier_admission(chain[2:])
+    return session
+
+
+def _relay_session(relay_hop):
+    '''The badge model for smtp-in's own Received field, or None when it
+    names neither a TLS session nor a plain-SMTP one.'''
     tls = _RECEIVED_TLS_RE.search(relay_hop)
     if tls:
         return _tls_session(*tls.groups())
     protocol = _RECEIVED_WITH_RE.search(relay_hop)
-    if protocol and protocol.group(1).upper() in ('SMTP', 'ESMTP', 'ESMTPA'):
+    if protocol and protocol.group(1).upper() in _PLAINTEXT_PROTOCOLS:
         return {"tls": False, "badge": "plaintext"}
     return None
 
@@ -1563,10 +1597,11 @@ def _tls_session(version, cipher, bits):
     }
 
 
-def _delivered_relay_hop(raw):
-    '''smtp-in's Received field from a partial Received section, unfolded,
-    or None when the top of the chain is not imap receiving from smtp-in
-    (see received_inbound_tls).'''
+def _delivered_chain(raw):
+    '''The fields of a partial Received section, unfolded and newest
+    first, or None when the top of the chain is not imap receiving from
+    smtp-in (see received_inbound_tls). The first is imap's, the second
+    smtp-in's, and the rest the sender's side.'''
     if not raw:
         return None
     fields = HeaderParser().parsestr(raw.decode('latin-1')).get_all('Received') or []
@@ -1574,7 +1609,8 @@ def _delivered_relay_hop(raw):
         fields = fields[:-1]
     if len(fields) < 2:
         return None
-    imap_hop, relay_hop = (' '.join(str(field).split()) for field in fields[:2])
+    fields = [' '.join(str(field).split()) for field in fields]
+    imap_hop, relay_hop = fields[:2]
     relay_from = _RECEIVED_FROM_RE.match(imap_hop)
     imap_by = _RECEIVED_BY_RE.search(imap_hop)
     relay_by = _RECEIVED_BY_RE.search(relay_hop)
@@ -1584,8 +1620,80 @@ def _delivered_relay_hop(raw):
     if (_RELAY_HOST_RE.match(relay_host)
             and _IMAP_HOST_RE.match(imap_by.group(1).lower())
             and relay_by.group(1).lower() == relay_host):
-        return relay_hop
+        return fields
     return None
+
+
+def _earlier_admission(fields):
+    '''The worst encryption the hops before smtp-in admit to:
+    {"tls": False, "badge": "plaintext"}, {"tls": True, "version",
+    "badge": "weak"} for TLS below 1.3 (version as "TLSv1.2" or "SSLv3",
+    whatever shape the field wrote it in), or None when no hop admits
+    either.
+
+    The sender's side wrote these fields, and anyone upstream could have
+    written any of them, so a claim of good encryption proves nothing and
+    is not read. A claim of weak or no encryption is against its writer's
+    interest, so it is believed, and the scale only warns.
+
+    A hop counts only when its writer saw the connection come from a
+    publicly routable address. Loopback reinjection (content filters, list
+    managers) and hops inside a private network crossed no network anyone
+    else shares, and a field without a from-clause (Gmail's "by <id> with
+    SMTP") records no connection at all. A hop admits weak TLS when it
+    names a version below 1.3, and plaintext when it names no version and
+    its protocol is one of _PLAINTEXT_PROTOCOLS. "with Microsoft SMTP
+    Server" without a version, and HTTP submissions, admit nothing:
+    Roundcube, for one, writes "with HTTP" whatever the scheme.'''
+    admitted = [hop for hop in map(_hop_admission, fields) if hop is not None]
+    if not admitted:
+        return None
+    worst = min(admitted)
+    if worst == _ADMITS_PLAINTEXT:
+        return {"tls": False, "badge": "plaintext"}
+    major, minor = worst
+    version = f"SSLv{minor}" if major == 0 else f"TLSv{major}.{minor}"
+    return {"tls": True, "version": version, "badge": "weak"}
+
+
+def _hop_admission(field):
+    '''What one unfolded Received field admits about its own hop:
+    _ADMITS_PLAINTEXT, the (major, minor) of a session below TLS 1.3 (SSL
+    as major 0), or None (see _earlier_admission).'''
+    clause = _FROM_CLAUSE_RE.match(field)
+    if not clause or not _connected_from_global_address(clause.group(1)):
+        return None
+    versions = [_admitted_version(*match.groups())
+                for match in _ADMITTED_TLS_RE.finditer(field)]
+    if versions:
+        weakest = min(versions)
+        return weakest if weakest < (1, 3) else None
+    protocol = _RECEIVED_WITH_RE.search(field, clause.end())
+    if protocol and protocol.group(1).upper() in _PLAINTEXT_PROTOCOLS:
+        return _ADMITS_PLAINTEXT
+    return None
+
+
+def _admitted_version(tls_major, tls_minor, ssl):
+    '''A matched TLS or SSL version as an orderable (major, minor).'''
+    if ssl is not None:
+        return (0, int(ssl))
+    return (int(tls_major), int(tls_minor or 0))
+
+
+def _connected_from_global_address(from_clause):
+    '''True when the address a Received field's writer saw the connection
+    come from is publicly routable. That is the last address in the
+    from-clause: sendmail, Postfix, Google and Microsoft put it after the
+    HELO name, and Exim, which puts it first, follows it only with helo=,
+    dropped here.'''
+    candidates = _ADDRESS_RE.findall(_HELO_ARG_RE.sub('', from_clause))
+    for candidate in reversed(candidates):
+        try:
+            return ipaddress.ip_address(candidate).is_global
+        except ValueError:
+            continue
+    return False
 
 
 def parse_message_ids(raw):

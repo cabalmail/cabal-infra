@@ -5,7 +5,8 @@ import CabalmailKit
 /// method (SPF / DKIM / DMARC) colored by verdict, plus a short warning
 /// sentence when the message failed authentication. A transport-encryption
 /// chip (`InboundTlsChip`) joins the row when the message arrived unencrypted
-/// or weakly encrypted. Rendered in all three
+/// or weakly encrypted, or a server earlier on its route admitted it was.
+/// Rendered in all three
 /// `AuthVerificationState`s — "Not verified" shows muted so absent data is
 /// honest without being alarming, and never dresses up as a pass.
 ///
