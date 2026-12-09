@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.75.1] - 2026-12-09
+
+### Security
+- **Linux client: `serde_json` 1.0.157 for RUSTSEC-2026-0649, -0650 and
+  -0659.** `serde_json` 1.0.151 could let a `RawValue` deserialized from a
+  `Map` hold more than one JSON value, could overflow the stack on crafted
+  input naming its private `RawValue` token, and could produce a non-UTF-8
+  error message for a bool-keyed map. The workspace builds `serde_json`
+  without its `raw_value` feature and deserializes no bool-keyed map, and
+  the fix needs no API change, so this is a lockfile bump (`linux/Cargo.lock`: `serde_json` 1.0.151 to 1.0.157, and
+  `serde`, `serde_core` and `serde_derive` 1.0.229 to 1.0.230, off a yanked
+  release) and no source change. The advisories had turned the `cargo deny`
+  step of the Linux gate red for any pull request that runs it.
+
 ## [1.75.0] - 2026-12-08
 
 ### Added
