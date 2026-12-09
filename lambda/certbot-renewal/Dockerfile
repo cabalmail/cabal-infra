@@ -1,4 +1,4 @@
-FROM public.ecr.aws/lambda/python:3.15-arm64@sha256:37b8f6022de71e3a0484d30fa46fad031ea838106fa126b694e2b4f87e491d6e
+FROM public.ecr.aws/lambda/python:3.15-arm64@sha256:28397ac130967e7bacb85cb7cee14a581b63a531b3802fbbe3b8187ff98c8476
 
 RUN pip install --no-cache-dir certbot certbot-dns-route53 boto3 cryptography
 

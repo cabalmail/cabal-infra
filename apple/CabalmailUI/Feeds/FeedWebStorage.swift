@@ -1,8 +1,6 @@
 import Foundation
 import CabalmailKit
-#if canImport(WebKit)
 import WebKit
-#endif
 
 /// Clears the per-subscription `WKWebsiteDataStore`s of departed
 /// subscriptions (D11: a feed's cookies and site data leave with it). Only
@@ -28,7 +26,6 @@ enum FeedWebStorage {
 
     @MainActor
     static func drop(uuids: [String]) {
-        #if canImport(WebKit)
         for raw in uuids {
             guard let uuid = UUID(uuidString: raw) else { continue }
             Task {
@@ -36,6 +33,5 @@ enum FeedWebStorage {
                 await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
             }
         }
-        #endif
     }
 }

@@ -21,14 +21,14 @@ Sources: every `#if` line in `apple/CabalmailUI/`, `apple/Cabalmail/` and `apple
 
 ## Progress
 
-This table and the **Status:** line under each work item are updated in the same PR as the work, so the next session reads where things stand instead of reconstructing it. Block counts are the lint's at `50e6022` (141 in all) unless a row says otherwise; at `5a4fa701c` (2026-11-09) the lint counts 129, in 53 files.
+This table and the **Status:** line under each work item are updated in the same PR as the work, so the next session reads where things stand instead of reconstructing it. Block counts are the lint's at `50e6022` (141 in all) unless a row says otherwise; at `5a4fa701c` (2026-11-09) the lint counts 129, in 53 files; at `9749687` (2026-12-04) 128 in 53, 115 in 49 after FU-1 (#2680), and 105 in 42 after FU-2 part A (#2686, 2026-12-05).
 
 Re-checked against `stage` at `5a4fa701c` (release 1.45.0) and GitHub on 2026-11-09. A row or Status line that still carries an earlier date was checked and did not change.
 
 | Work item | Status |
 |---|---|
-| FU-1: Dead and redundant gates | Partly done (2026-10-31): 15 of 18 blocks left. `AttachmentStrip.swift`'s three moved into `Platform/` with #2292. The rest not started. |
-| FU-2: Small Platform/ adapters | Not started (2026-10-15). 15 blocks. |
+| FU-1: Dead and redundant gates | Done (2026-12-04): #2680 deleted 13 blocks and the two `canImport(WebKit)` guards; `AttachmentStrip.swift`'s three had moved into `Platform/` with #2292, and `FeedItemDetailView.swift`'s two moved to FU-12, since they are no longer dead. |
+| FU-2: Small Platform/ adapters | Partly done (2026-12-05): part A's 10 blocks went with #2686. Part B's 4 are not started; its fifth, the reader's split-button chevron, already reads `HostPlatform.splitControlsDrawChevron`. |
 | FU-3: Contacts and calendar sheets | Partly done (2026-10-31): 4 of 7 blocks left. `AttachmentStrip.swift`'s three moved into `Platform/` with #2292. The Contacts editor's four not started. |
 | FU-4: Private-window link handoff | Not started (2026-10-15). 5 blocks, plus `HTMLBodyView.swift:173` in an exempt wrapper file. |
 | FU-5: Compose window close gate | Not started (2026-10-15). 9 blocks. |
@@ -38,7 +38,7 @@ Re-checked against `stage` at `5a4fa701c` (release 1.45.0) and GitHub on 2026-11
 | FU-9: List selection input | Not started (2026-10-15). 5 blocks. |
 | FU-10: Sign-in chrome | Not started (2026-10-15). 6 blocks, now 4 in `SignInView.swift` and 2 in `Session/MfaChallengeForm.swift` (#2152). |
 | FU-11: List primary-toolbar twins | Not started (2026-10-15). 2 blocks. |
-| FU-12: Reader action bar on ShellLayout | Not started (2026-10-15). 15 blocks. |
+| FU-12: Reader action bar on ShellLayout | Not started (2026-10-15). 15 blocks, plus `FeedItemDetailView.swift`'s two from FU-1 (2026-12-04). |
 | FU-13: Title-switch host | Not started (2026-10-15). 5 blocks. |
 | FU-14: Compact brand-mark title | Not started (2026-10-15). 6 blocks. |
 | FU-15: Sheet chrome | Not started (2026-10-15). 12 blocks: 6 in the four simple sheets and `MacSheetForm.swift`, 6 in `SearchFiltersSheet` and `NewAddressSheet`. |
@@ -126,7 +126,7 @@ The ratchet's lint counts 142 of the 143 follow-up blocks, spread over 55 files.
 
 ### FU-1: Dead and redundant gates
 
-**Status:** Partly done (2026-10-31): 15 of 18 blocks left. #2292 (the Duo's Message menu work) moved `AttachmentStrip.swift`'s three into `Platform/AttachmentPresentation.swift`; they moved, where this item would delete them. The other 15 are untouched.
+**Status:** Done (2026-12-04). #2292 (the Duo's Message menu work) moved `AttachmentStrip.swift`'s three into `Platform/AttachmentPresentation.swift`; they moved, where this item would delete them. #2680 deleted 13 of the other 15 by this item's approach, except that the display toggles' menu twins (the old :280) went everywhere, the Message menu's rows included, which the Duo work had added to the old :339 block. `FeedItemDetailView.swift`'s two are live now and moved to FU-12 (erratum below).
 
 **Goal:** Delete gates whose content already compiles everywhere, or that guard an unused or redundant import. No new types.
 
@@ -141,6 +141,9 @@ The ratchet's lint counts 142 of the 143 follow-up blocks, spread over 55 files.
 - CabalmailUI/Compose/Windows/ComposeRequestRouter.swift:3 — redundant import AppKit
 - CabalmailUI/Feeds/Reader/FeedItemDetailView.swift:14 — iOS size-class read that never changes the feeds placement
 - CabalmailUI/Feeds/Reader/FeedItemDetailView.swift:84 — bodyRunsUnderBottomBar, true in both arms for .feeds
+
+  > **Erratum (2026-12-04):** Neither `FeedItemDetailView` block is dead any more, so FU-1 holds 16, not 18, and FU-12 takes these two. Since the Duo's tall-window feed bar, `ReaderToolbarPolicy.placement(for: .feeds, ...)` returns `.ownBar` where the reader fills a tall window on iOS 27, and `bodyRunsUnderBottomBar(for:isRegularWidth:)` is `!isRegularWidth`, so the iOS arm (`chrome`, now :106, and the size-class read, now :17) differs from the others' `(.topBar, true)`. The Approach's bullet for this file no longer applies.
+
 - CabalmailUI/Session/SessionEnvironment.swift:160 — AppIntentsSessionHooks declared on iOS only
 - CabalmailUI/Session/SessionEnvironment.swift:119 — sessionDidStart calls the App Intents hook on iOS only
 - CabalmailUI/Session/SessionEnvironment.swift:135 — sessionWillEnd calls the App Intents hook on iOS only
@@ -179,7 +182,7 @@ The ratchet's lint counts 142 of the 143 follow-up blocks, spread over 55 files.
 
 ### FU-2: Small Platform/ adapters
 
-**Status:** Not started (2026-10-15).
+**Status:** Partly done (2026-12-05). Part A, the ten blocks through `ContactsPickerAffordance.swift:77` below, went with #2686, by the routes under "Approach": `Image(platformImageData:)` in `Platform/PlatformImage.swift`, `.macSheetMinimumSize(width:height:)` in `Platform/SheetSizing.swift` (where FU-15's sizing rule can go too), `.spatialHoverHighlight()` in `Platform/SpatialHover.swift`, `AppActivation.bringToFront()` in `Platform/AppActivation.swift` (keeping `activate(ignoringOtherApps: true)`), and `ContactsPrivacySettings` moved unchanged into `Platform/SystemSettings.swift`. Part B has 4 blocks left: `ComposeWindowScene.swift`'s two, `MessageDetailView+DisposeOptions.swift`'s destructive tint and `MessageDetailView.swift`'s reader title. The chevron block (`DisposeOptions:70` below) is gone: `optionMenuIndicator` reads `HostPlatform.splitControlsDrawChevron`.
 
 **Goal:** Replace leaf modifiers and one-call OS APIs with small adapters and HostPlatform-keyed policies.
 
@@ -539,7 +542,7 @@ The ratchet's lint counts 142 of the 143 follow-up blocks, spread over 55 files.
 
 ### FU-12: Reader action bar on ShellLayout
 
-**Status:** Not started (2026-10-15).
+**Status:** Not started (2026-10-15). Since 2026-12-04 it also holds `FeedItemDetailView.swift`'s two blocks from FU-1 (erratum under its blocks).
 
 **Goal:** Drive where the mail and feed readers put their action bar from ShellLayout instead of the size class plus `#if`, with a desktop placement case.
 
@@ -550,6 +553,9 @@ The ratchet's lint counts 142 of the 143 follow-up blocks, spread over 55 files.
 Requirement on 3.2: its shell selector keeps calling `SectionLayoutPolicy.layout`, and it keeps the compact size-class pin from SignedInRootView around the whole tab tree, wherever that tree's root ends up.
 
 **Blocks (15):**
+
+> **Erratum (2026-12-04):** FU-12 also holds `FeedItemDetailView.swift`'s two `#if os(iOS)` blocks (the size-class read, :17 at `9749687`, and `chrome`, :106), handed over from FU-1 by #2680 once the Duo's tall-window feed bar made them live. They take the same steps as the mail reader's: the size-class read becomes the layout signal, and the placement and `bodyRunsUnderBottomBar` are computed on every platform, keeping macOS and visionOS on `(.topBar, true)`.
+
 - CabalmailUI/Mail/Reader/MessageDetailView.swift:77 — iOS horizontalSizeClass read and readerPaneWidth state
 - CabalmailUI/Mail/Reader/MessageDetailView.swift:91 — actionPlacement defined on iOS/visionOS only
 - CabalmailUI/Mail/Reader/MessageDetailView.swift:96 — placement from size class plus the iOS 27 probe on iOS; .bottomBar (ornament) on visionOS

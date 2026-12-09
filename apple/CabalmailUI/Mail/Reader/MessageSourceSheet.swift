@@ -2,11 +2,6 @@ import SwiftUI
 import CoreTransferable
 import UniformTypeIdentifiers
 import CabalmailKit
-#if canImport(UIKit)
-import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
 
 /// "View source" sheet — shows the raw RFC 5322 source of a message with
 /// segmented tabs for Full / Headers / Body. Mirrors the React webmail's
@@ -70,9 +65,7 @@ struct MessageSourceSheet: View {
             .inlineNavigationTitle()
             .toolbar { toolbarContent }
         }
-        #if os(macOS)
-        .frame(minWidth: 560, minHeight: 480)
-        #endif
+        .macSheetMinimumSize(width: 560, height: 480)
         .task { await load() }
     }
 
@@ -147,12 +140,7 @@ struct MessageSourceSheet: View {
     private func copyCurrent() {
         let text = currentText
         guard !text.isEmpty else { return }
-        #if canImport(UIKit)
-        UIPasteboard.general.string = text
-        #elseif canImport(AppKit)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #endif
+        copyToPasteboard(text)
     }
 }
 

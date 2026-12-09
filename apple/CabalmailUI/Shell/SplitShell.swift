@@ -15,7 +15,10 @@ import CabalmailKit
 ///   left, `twoBesideSecondary`, the split view's interactive column gesture
 ///   out-arbitrated the row's leading swipe; and UIKit's `.overlay` split
 ///   behavior still composes the sidebar BESIDE the supplementary column, so
-///   it, too, would shove the list rightward.)
+///   it, too, would shove the list rightward.) A swipe that starts in a
+///   narrow band along the list's leading edge drags the panel in instead,
+///   ahead of the row's leading swipe, which keeps the rest of the row
+///   (`FolderPanelEdgeSwipe`).
 /// - The list column is pinned to this window's width for the list it
 ///   shows, or to the fold while a vertical one crosses the window, with a
 ///   drag handle on its trailing edge (`ListColumnPolicy`), and the reader
@@ -42,6 +45,9 @@ struct SplitShell: View {
     /// split view's own sidebar reveal — see `folderPanelOverlay`. Starts
     /// hidden every launch, like the collapsed sidebar it replaced.
     @State private var folderPanelPresented = false
+    /// A swipe from the list's leading edge dragging the panel in
+    /// (`FolderPanelEdgeSwipe`).
+    @State private var folderPanelSwipe = FolderPanelSwipeTracking()
     /// Whether the split view was first laid out too narrow to tile, and so
     /// has to be built again at the window's real width (#1988).
     @State private var retile = SplitRetilePolicy()
@@ -324,6 +330,13 @@ struct SplitShell: View {
                     .transition(.identity)
                 }
             }
+            // A swipe from the list's leading edge drags the folder panel
+            // in, ahead of the row it starts on. The band claims no touch of
+            // its own, so a tap, a scroll or a press there stays the row's
+            // (`FolderPanelEdgeBand`).
+            .overlay(alignment: .leading) {
+                FolderPanelEdgeBand(isEnabled: listColumnSwipeIsLive, onEvent: folderPanelSwipeEvent)
+            }
             // In book pose the bar's trailing end sits within the crease's
             // keep-out, so its items move to the leading end beside Folders
             // (`ToolbarItemPlacement.listBar`). Read from the window's fold
@@ -356,8 +369,10 @@ struct SplitShell: View {
 /// previous attempt here, `SplitOverlayConfigurator`) composes the sidebar
 /// BESIDE the supplementary column over the detail — the list still moves. So
 /// the split's sidebar column is pinned collapsed and the folder list floats
-/// here instead: a fixed-width panel slid in from the leading edge over the
-/// list, with a dimming scrim that dismisses on tap.
+/// here instead: a panel slid in from the leading edge over the list, as
+/// wide as `FolderPanelWidth` says (the sidebar's 320 pt, or the leading page
+/// where a division runs top to bottom), with a dimming scrim that dismisses
+/// on tap.
 ///
 /// The panel stays MOUNTED while closed (slid offscreen, not removed) so
 /// `FolderListView` loads folders at launch and drives the INBOX landing /
@@ -368,28 +383,77 @@ extension SplitShell {
     /// folder-pick auto-dismiss so every path moves the panel the same way.
     private var folderPanelAnimation: Animation { .snappy(duration: 0.28) }
 
-    /// Fixed panel width, matching the split view's own sidebar column.
-    private var folderPanelWidth: CGFloat { 320 }
+    /// The panel's width: the leading page, out to the crease's keep-out,
+    /// where a division runs top to bottom through the split, and the split
+    /// view's own sidebar width everywhere else (`FolderPanelWidth`). From
+    /// the division, never the fold, so a fold leaves an open panel where it
+    /// is.
+    private var folderPanelWidth: CGFloat {
+        FolderPanelWidth.width(split: splitFrame, division: foldDivision)
+    }
+
+    /// In place while open; closed, slid off the window's leading edge,
+    /// past a side strip there (`FolderPanelWidth.closedOffset`); under the
+    /// finger while a swipe from the list's edge drags it in
+    /// (`FolderPanelEdgeSwipe.panelOffset`).
+    private var folderPanelOffset: CGFloat {
+        FolderPanelEdgeSwipe.panelOffset(
+            isOpen: folderPanelPresented,
+            dragged: folderPanelSwipe.reach,
+            width: folderPanelWidth,
+            closed: FolderPanelWidth.closedOffset(split: splitFrame, width: folderPanelWidth)
+        )
+    }
+
+    /// How much of the scrim shows; nil, none, while the panel is closed
+    /// and no swipe drags it (`FolderPanelEdgeSwipe.scrimShare`).
+    private var folderPanelScrim: CGFloat? {
+        FolderPanelEdgeSwipe.scrimShare(
+            isOpen: folderPanelPresented, dragged: folderPanelSwipe.reach, width: folderPanelWidth
+        )
+    }
+
+    /// Whether a swipe from the list column's leading edge can open the
+    /// panel: closed, with the column showing its list (not put away in a
+    /// tall window, nor hidden while the list is below a laptop fold).
+    private var listColumnSwipeIsLive: Bool {
+        !folderPanelPresented && listColumnVisibility.wrappedValue != .detailOnly
+    }
+
+    /// A swipe from the list's edge drags the panel as it goes; let go, the
+    /// panel opens or goes back from where the finger left it, in the
+    /// animation the Folders button uses.
+    private func folderPanelSwipeEvent(_ event: FolderPanelEdgeSwipeEvent) {
+        guard let opens = folderPanelSwipe.settle(after: event, panelWidth: folderPanelWidth) else { return }
+        withAnimation(folderPanelAnimation) {
+            folderPanelSwipe.clear()
+            if opens { folderPanelPresented = true }
+        }
+    }
 
     @ViewBuilder
     var folderPanelOverlay: some View {
         ZStack(alignment: .leading) {
-            if folderPanelPresented {
-                Color.black.opacity(0.15)
+            if let scrim = folderPanelScrim {
+                Color.black.opacity(0.15 * scrim)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
-                    .onTapGesture {
-                        withAnimation(folderPanelAnimation) { folderPanelPresented = false }
-                    }
+                    // Through the routine a folder pick uses, which also
+                    // ends a swipe: the scrim is up while one drags the
+                    // panel, and a swipe whose end never came (its band torn
+                    // down without a cancel) would leave it up for good.
+                    .onTapGesture { dismissFolderPanel() }
                     .transition(.opacity)
                     .accessibilityLabel("Dismiss folder list")
                     .accessibilityAddTraits(.isButton)
             }
-            // Its own NavigationStack: the sidebar hangs a navigation title
+            // Its own navigation stack: the sidebar hangs a navigation title
             // (the Cabalmail mark stands in for it), which needs a navigation
             // container now that the view no longer lives in the split's
-            // sidebar column.
-            NavigationStack {
+            // sidebar column. Its bars stay horizontal, so where the window's
+            // go vertical the panel takes no side strip of its own out of its
+            // width (`FolderPanelStack`).
+            FolderPanelStack {
                 mail.sidebar(titleMarkSize: 102, header: { EmptyView() })
                     // Settings, evicted from the message-list column's bar
                     // where a fifth occupant overflowed it on iPadOS 27
@@ -412,12 +476,12 @@ extension SplitShell {
                 .frame(width: folderPanelWidth)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
                 .shadow(color: .black.opacity(0.25), radius: 18, x: 4, y: 0)
-                .padding(.vertical, 10)
+                .padding(.vertical, FolderPanelWidth.margin)
                 // Below a laptop fold, where the folders open over the list's
                 // panel rather than across the upright half.
                 .padding(.top, laptopPanelTop)
-                .padding(.leading, 10)
-                .offset(x: folderPanelPresented ? 0 : -(folderPanelWidth + 60))
+                .padding(.leading, FolderPanelWidth.margin)
+                .offset(x: folderPanelOffset)
                 .accessibilityHidden(!folderPanelPresented)
         }
         .animation(folderPanelAnimation, value: folderPanelPresented)
@@ -427,8 +491,12 @@ extension SplitShell {
     /// fully interactive again. One routine for the sidebar binding (a user
     /// pick) and the folder-change handler (a programmatic one); a no-op on
     /// launches, where INBOX auto-selects with the panel already closed.
+    /// Also the scrim's tap, so it ends a swipe the band left under way.
     private func dismissFolderPanel() {
-        withAnimation(folderPanelAnimation) { folderPanelPresented = false }
+        withAnimation(folderPanelAnimation) {
+            folderPanelSwipe.clear()
+            folderPanelPresented = false
+        }
     }
 }
 
@@ -645,6 +713,11 @@ extension SplitShell {
                     toggleAddresses: toggleLaptopPanelAddresses
                 )
                 .frame(width: frame.width, height: frame.height)
+                // The same swipe from the panel's leading edge, below the
+                // fold, as from the list column's.
+                .overlay(alignment: .leading) {
+                    FolderPanelEdgeBand(isEnabled: !folderPanelPresented, onEvent: folderPanelSwipeEvent)
+                }
                 .padding(.top, frame.minY)
             }
         }

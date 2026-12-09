@@ -673,9 +673,11 @@ private data class HeaderChip(
  * SPF/DKIM/DMARC verdicts, the priority marker (plan §4.3), and the
  * transport-encryption warning: a danger "TLS none" chip when the message
  * reached Cabalmail unencrypted, a warning "TLS 1.2" (or similar) chip when
- * it arrived over TLS older than 1.3 or with a short key, and no chip for a
- * clean session, since the hop it measures is one of several and
- * opportunistic TLS proves little (docs/inbound-tls.md).
+ * it arrived over TLS older than 1.3 or with a short key, and the same chips
+ * when a server earlier on its route admitted to either. No chip for a clean
+ * session: the last hop is one of several, an earlier hop's claim of good
+ * encryption proves nothing, and opportunistic TLS proves little
+ * (docs/inbound-tls.md).
  */
 @Composable
 private fun HeaderChips(envelope: Envelope) {
@@ -748,20 +750,28 @@ internal fun authChipTone(verdict: String): HeaderChipTone =
 /** Red for an unencrypted hop, amber for a weak one. Pure, so it unit-tests without Compose. */
 internal fun inboundTlsChipTone(warning: InboundTlsWarning): HeaderChipTone =
     when (warning) {
-        InboundTlsWarning.Plaintext -> HeaderChipTone.Danger
+        is InboundTlsWarning.Plaintext -> HeaderChipTone.Danger
         is InboundTlsWarning.Weak -> HeaderChipTone.Warning
     }
 
-/** The string resource that explains [warning] to TalkBack. Pure, so it unit-tests without Compose. */
+/**
+ * The string resource that explains [warning] to TalkBack, naming an earlier
+ * hop's admission as that server's report. Pure, so it unit-tests without
+ * Compose.
+ */
 @StringRes
 internal fun inboundTlsDescriptionRes(warning: InboundTlsWarning): Int =
     when (warning) {
-        InboundTlsWarning.Plaintext -> R.string.inbound_tls_plaintext_description
+        is InboundTlsWarning.Plaintext ->
+            when (warning.hop) {
+                InboundTlsWarning.Hop.Last -> R.string.inbound_tls_plaintext_description
+                InboundTlsWarning.Hop.Earlier -> R.string.inbound_tls_earlier_plaintext_description
+            }
         is InboundTlsWarning.Weak ->
-            if (warning.isShortKeyOnly) {
-                R.string.inbound_tls_short_key_description
-            } else {
-                R.string.inbound_tls_weak_description
+            when {
+                warning.hop == InboundTlsWarning.Hop.Earlier -> R.string.inbound_tls_earlier_weak_description
+                warning.isShortKeyOnly -> R.string.inbound_tls_short_key_description
+                else -> R.string.inbound_tls_weak_description
             }
     }
 
@@ -779,9 +789,9 @@ internal fun inboundTlsProtocolName(version: String): String =
 private fun inboundTlsDescription(warning: InboundTlsWarning): String {
     val res = inboundTlsDescriptionRes(warning)
     return when (warning) {
-        InboundTlsWarning.Plaintext -> stringResource(res)
+        is InboundTlsWarning.Plaintext -> stringResource(res)
         is InboundTlsWarning.Weak ->
-            if (warning.isShortKeyOnly) {
+            if (res == R.string.inbound_tls_short_key_description) {
                 stringResource(res, warning.version, warning.bits ?: 0)
             } else {
                 stringResource(res, inboundTlsProtocolName(warning.version))

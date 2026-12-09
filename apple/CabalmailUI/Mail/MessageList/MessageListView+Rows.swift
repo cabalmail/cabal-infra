@@ -58,10 +58,7 @@ extension MessageListView {
                         .tag(envelope)
                 }
             }
-            #if os(visionOS)
-            .contentShape(Rectangle())
-            .hoverEffect(.highlight)
-            #endif
+            .spatialHoverHighlight()
             // Swipe-to-dispose / toggle-read come from `SwipeActionRow`
             // (applied by `messageRow`), and the row drag is applied OUTSIDE
             // that wrapper by `draggableRow` -- both have to sit outside the

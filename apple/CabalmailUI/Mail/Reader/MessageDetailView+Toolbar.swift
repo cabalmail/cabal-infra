@@ -305,42 +305,6 @@ extension MessageDetailView {
         return "Couldn't \(verb) message: \(error.localizedDescription)"
     }
 
-    #if os(iOS) || os(visionOS)
-    /// Menu twins of the two display toggles the touch bars gave up to stay
-    /// inside their budgets (`ReaderToolbarLayout.capacity` and
-    /// `topBarCapacity`). Same actions, same shortcuts,
-    /// spelled out as labelled rows — a menu row carrying only an SF Symbol
-    /// reads as blank. Shown only while the toggles are off the bar: a wide
-    /// pane-scoped bar promotes them back (`displayTogglesAreOnBar`), and the
-    /// menu must not carry a second copy. macOS keeps both as top-toolbar
-    /// buttons.
-    @ViewBuilder
-    var readerModeMenuItem: some View {
-        if let model {
-            Button {
-                model.toggleReaderMode()
-            } label: {
-                ReaderToggleFace.readerView(isOn: model.readerMode).label
-            }
-            .disabled(model.htmlBody == nil)
-            .accessibilityIdentifier("reader.readerMode")
-        }
-    }
-
-    @ViewBuilder
-    var remoteContentMenuItem: some View {
-        if let model {
-            Button {
-                model.toggleRemoteContent()
-            } label: {
-                ReaderToggleFace.remoteContent(isShown: model.remoteContentAllowed).label
-            }
-            .disabled(model.htmlBody == nil)
-            .accessibilityIdentifier("reader.remoteContent")
-        }
-    }
-    #endif
-
     /// Print item shown in the touch platforms' overflow menu (macOS draws a
     /// toolbar button instead — see `printButton`). Cmd+P rides
     /// `readerChordHosts`. Disabled when the body hasn't loaded yet —
@@ -358,7 +322,6 @@ extension MessageDetailView {
         }
     }
 
-    #if os(iOS)
     /// The Message menu's rows in a tall window (`ReaderMessageMenuLayout`),
     /// from the bar's button outward. The header's address actions are
     /// above a laptop fold; the Addresses submenu repeats them below it.
@@ -376,7 +339,7 @@ extension MessageDetailView {
             case .previousNext:
                 ReaderListStepRow()
             case .loadImages:
-                remoteContentMenuItem
+                remoteContentButton
             case .attachments:
                 ReaderAttachmentsMenu(attachments: model.attachments)
             case .addresses:
@@ -387,7 +350,7 @@ extension MessageDetailView {
                 Menu {
                     ForEach(ReaderMessageMenuLayout.displayRows(for: content), id: \.self) { display in
                         switch display {
-                        case .readerView: readerModeMenuItem
+                        case .readerView: readerModeButton
                         case .plainText: plainTextMenuItem(model: model)
                         }
                     }
@@ -466,7 +429,6 @@ extension MessageDetailView {
             }
         }
     }
-    #endif
 
     /// Overflow menu (•••) — the touch platforms' home for the actions that
     /// don't earn a slot on their width-budgeted bars. macOS stopped using it
@@ -517,14 +479,18 @@ extension MessageDetailView {
         }
         #endif
 
-        #if os(iOS) || os(visionOS)
+        // The display toggles the touch bars give up to stay inside their
+        // budgets (`ReaderToolbarLayout.capacity`, `topBarCapacity`), as the
+        // bar's own buttons: their faces are `Label`s, so the menu draws them
+        // titled. Only while the bar lacks them, so neither identifier is
+        // drawn twice; the Mac never draws this menu (`macToolbar` has no
+        // overflow slot).
         if !displayTogglesAreOnBar {
             Divider()
 
-            readerModeMenuItem
-            remoteContentMenuItem
+            readerModeButton
+            remoteContentButton
         }
-        #endif
 
         // Plain text alternative only makes sense when both parts
         // exist; suppress the item otherwise so we don't show a

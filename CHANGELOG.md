@@ -5,6 +5,96 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.75.0] - 2026-12-08
+
+### Added
+- Apple: **Swipe from the list's edge to open folders.** In the iPad's
+  wide layout and on an unfolded iPhone Duo, a swipe right that starts
+  within 20 pt of the message list's left edge drags the folder panel in
+  under the finger; let go past halfway, or with a flick, and it opens,
+  otherwise it goes back. A row's own swipe right still works from
+  farther in, and a tap, a scroll or a touch and hold at the edge still
+  reaches the row. In laptop pose the swipe works from the list below
+  the fold. The Folders button is unchanged.
+- Android: **TLS warning for earlier hops.** The reader's TLS chip now also
+  appears when a server earlier on the message's route reported receiving
+  it without encryption ("TLS none", in red) or over TLS older than 1.3
+  ("TLS 1.2" and the like, in amber), even when it reached Cabalmail over
+  TLS 1.3. The chip shows the worse of the two, and TalkBack says whether
+  it is about the hop into Cabalmail or an earlier server's report. See
+  `docs/inbound-tls.md`.
+- Apple: **Warning for weak encryption earlier on a message's route.** The
+  reader's TLS chip now also appears when a server earlier on the route
+  reported receiving the message without encryption ("TLS none", in red) or
+  over TLS older than 1.3 ("TLS 1.2" and the like, in amber), even when it
+  reached Cabalmail over TLS 1.3. The chip shows the worse of the two, and
+  its hover and VoiceOver text say whether it is about the hop into
+  Cabalmail or an earlier server's report. See `docs/inbound-tls.md`.
+- **Earlier hops' admissions on envelopes.** The `inbound_tls` envelope
+  field gains `earlier`: the worst encryption any hop before smtp-in
+  admitted to in its own `Received` field, plain SMTP or TLS below 1.3.
+  Those fields were written on the sender's side, so only admissions are
+  read, since a claim of good encryption there proves nothing. A hop counts
+  only when it came from a publicly routable address, which leaves out
+  loopback reinjection and hops inside a private network. The partial
+  `Received` fetch grows from 2 KB to 8 KB to reach them. The top-level
+  fields still describe the last hop alone, so older clients show what
+  they did, and smtp-in's own hop now also reads as plain SMTP under the
+  SMTPUTF8 and LMTP protocol names (`UTF8SMTP`, `LMTP` and the like). See
+  `docs/inbound-tls.md`.
+
+### Changed
+- **Thirteen dead platform gates out of the shared app layer.** The
+  platform `#if`s whose content already compiled on every Apple platform,
+  or that only guarded a redundant import, are deleted (follow-up FU-1 in
+  `docs/1.x/platform-conditionals-followups.md`): the view-source sheet
+  copies through `copyToPasteboard`, the App Intents session hooks and
+  the Mac reader's toolbar halves and empty-pane stand-ins compile
+  everywhere, and the reader's menus draw the display toggles' own
+  buttons instead of a second copy of each. `FeedWebStorage` loses its two
+  `canImport(WebKit)` guards. The ratchet's allowlist falls from 128
+  blocks in 53 files to 115 in 49. Nothing changes on screen.
+- **Ten platform gates out of the shared app layer, behind small
+  `Platform/` adapters.** Follow-up FU-2 part A in
+  `docs/1.x/platform-conditionals-followups.md`: the sender avatar decodes
+  its Contacts photo through `Image(platformImageData:)`; the Move,
+  contact-picker and message-source sheets take their Mac minimum size
+  from `macSheetMinimumSize(width:height:)`; message, sidebar and address
+  rows get visionOS's gaze highlight from `spatialHoverHighlight()`; the
+  compose router brings a new Mac compose window forward through
+  `AppActivation.bringToFront()`; and `ContactsPrivacySettings` moves
+  unchanged into `Platform/SystemSettings.swift`. The ratchet's allowlist
+  falls from 115 blocks in 49 files to 105 in 42. Nothing changes on
+  screen.
+
+### Fixed
+- Apple: **Previous and Next in the Flagged view and search results.**
+  On an iPhone Duo upright or in laptop pose, and an iPad in portrait,
+  the reader's menu offers Previous and Next, which open the row above
+  or below in the list. In the Flagged view and in a search's All and
+  Feeds results they stayed enabled and did nothing. They now step
+  through those lists as they do in a folder or a feed, across messages
+  and articles in the order the list shows them, dim at either end, and
+  load the next page as the open row nears the end of those loaded. The
+  Move sheet that Command-M opens from the Flagged view or from search
+  results now takes the window's shape as the other sheets do: on the
+  trailing side of a wide window, and below the fold in laptop pose. A
+  new source scan fails any sheet that does not.
+- Apple: **Folder panel at full width on iPhone Duo.** Opened flat or in
+  book pose, the floating folder panel took a side strip of its own for
+  its bar, as the window does, which moved the Settings gear into the
+  strip and cut the folder list to 236 pt of the panel's 320, so names
+  truncated and counts wrapped. The panel's bar now stays horizontal, so
+  the list takes the panel's whole width, and on a display with a fold
+  running top to bottom the panel takes the leading page, out to 44 pt
+  from the crease (421.5 pt on the Duo), the same lying flat as folded.
+  iPad, and the Duo upright or in laptop pose, keep the 320 pt panel.
+  Closed, the panel now slides clear of a side strip on the leading
+  side, where its last 34 pt had stayed inside the window.
+
+### Security
+- **cross-spawn 7.1.2.** Lockfile bump for the React admin app and the browser extensions, resolving a Windows command-injection advisory (CVE-2026-137199) in a transitive development dependency.
+
 ## [1.74.0] - 2026-12-04
 
 ### Changed

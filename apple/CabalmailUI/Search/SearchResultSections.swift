@@ -43,6 +43,8 @@ struct SearchMailSectionRows: View {
             ForEach(SearchSections.mailHits(in: model)) { hit in
                 SearchMailResultRow(envelope: hit.envelope, ref: hit.ref, actions: actions)
                     .tag(hit.id)
+                    // What Previous and Next scroll to (`answersItemSteps`).
+                    .id(hit.id)
             }
             if let label = SearchSectionWords.showAllMail(total: total, truncated: truncated) {
                 SearchShowAllRow(label: label, scope: .mail, place: place)
@@ -88,6 +90,7 @@ struct SearchFeedSectionRows: View {
             ForEach(Self.rows(of: place)) { item in
                 SearchFeedResultRow(item: item, actions: actions)
                     .tag(item.ref)
+                    .id(item.ref)
             }
             if place.scope == .all {
                 if let label = SearchSectionWords.showAllFeeds(total: total) {

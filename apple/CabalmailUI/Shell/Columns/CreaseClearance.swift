@@ -14,7 +14,10 @@ import CoreGraphics
 /// (`ListColumnPolicy`) and the reader starts there, so the keep-out reaches
 /// into both: the list keeps its own controls short of it, and the reader
 /// starts its content past it. Laptop pose, a flat or closed Duo and every
-/// other device have no vertical fold, and every rule here answers 0.
+/// other device have no vertical fold, so every rule here answers 0 (and
+/// `keepOut` nil) for the window's fold. `FolderPanelWidth` alone asks
+/// `keepOut` of the division, active or not, so the folder panel ends at the
+/// keep-out lying flat too.
 enum CreaseClearance {
     static let distance: CGFloat = 44
     /// The split draws a 1 pt separator after the list, so a reader can start
