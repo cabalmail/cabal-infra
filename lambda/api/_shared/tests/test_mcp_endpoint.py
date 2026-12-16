@@ -899,6 +899,86 @@ class BodyRepairTests(_ImapCase):
         self.assertEqual(function.html_to_text(html_body), 'Hello')
 
 
+class StubPlainTextTests(_ImapCase):
+    '''A plain-text alternative that leaves out what the HTML says is
+    replaced by the HTML's text.'''
+
+    _get = BodyRepairTests._get  # pylint: disable=protected-access
+
+    # Shaped like USPS Informed Delivery's digest: the plain part is the
+    # boilerplate, and the package section is only in the HTML.
+    STUB_PLAIN = ('Informed Delivery\r\n\r\nToday\'s Deliveries: 12/16/2026\r\n\r\n'
+                  'You can view your mailpieces online at the following URL:\r\n'
+                  'https://digest.example.com/dashboard?keyword=mail\r\n\r\n'
+                  'This is an automated message. Please do not reply.\r\n')
+    DIGEST_HTML = ('<html><body><p>You have 2 mailpiece(s) and 1 inbound package(s) '
+                   'arriving soon.</p><h2>MAIL</h2><p>FROM: Click N Ship</p>'
+                   '<h2>PACKAGES</h2><p>Expected Today</p><p>FROM: Hardware Supply</p>'
+                   '<p><a href="https://digest.example.com/track?n=9300">9300110579700000000000</a>'
+                   '</p><p>Expected 1-2 Days</p><p>No packages are available to display.</p>'
+                   '<p>This is an automated message. Please do not reply.</p></body></html>')
+
+    def test_stub_plain_text_is_replaced_by_html(self):
+        payload = self._get(_alternative(self.STUB_PLAIN, self.DIGEST_HTML))
+        self.assertEqual(payload['body_format'], 'text/html')
+        self.assertIn('PACKAGES', payload['body'])
+        self.assertIn('FROM: Hardware Supply', payload['body'])
+        self.assertIn('9300110579700000000000 <https://digest.example.com/track?n=9300>',
+                      payload['body'])
+
+    def test_item_named_only_in_alt_text_uses_html(self):
+        # Shaped like an online shop's order mail: the plain part has the
+        # order number and total, the item is named only by its picture.
+        plain = ('Thanks for your order!\r\nArriving Saturday\r\n'
+                 'Order # 111-0000000-0000000\r\nGrand Total: $9.99\r\n')
+        html_body = ('<p>Thanks for your order!</p><p>Arriving Saturday</p>'
+                     '<p>Order # 111-0000000-0000000</p>'
+                     '<img src="cid:p1" alt="Brass Picture Hanging Hooks, Heavy Duty, '
+                     'Assorted Sizes, Pack of Forty">'
+                     '<p>Grand Total: $9.99</p>')
+        payload = self._get(_alternative(plain, html_body))
+        self.assertEqual(payload['body_format'], 'text/html')
+        self.assertIn('[image: Brass Picture Hanging Hooks', payload['body'])
+
+    def test_complete_plain_text_is_kept(self):
+        plain = ('Hi Sam,\r\n\r\nThe quarterly report is attached. Revenue grew in '
+                 'every region, and the board meets Thursday to review it.\r\n\r\n'
+                 'Thanks,\r\nPat\r\n')
+        html_body = ('<p>View this email in your browser</p><p>Hi Sam,</p><p>The quarterly '
+                     'report is attached. Revenue grew in every region, and the board meets '
+                     'Thursday to review it.</p><p>Thanks,<br>Pat</p>'
+                     '<img src="cid:logo" alt="Logo">')
+        payload = self._get(_alternative(plain, html_body))
+        self.assertEqual(payload['body_format'], 'text/plain')
+        self.assertTrue(payload['body'].startswith('Hi Sam,'))
+
+    def test_differing_links_alone_do_not_make_a_stub(self):
+        plain = 'Your receipt: https://shop.example.com/r/1?utm=plain\r\n'
+        html_body = ('<p>Your receipt: <a href="https://shop.example.com/r/1?utm=html'
+                     '&amp;campaign=receipt-notification-tracking">'
+                     'https://shop.example.com/r/1?utm=html</a></p>')
+        payload = self._get(_alternative(plain, html_body))
+        self.assertEqual(payload['body_format'], 'text/plain')
+
+    def test_empty_plain_text_uses_html(self):
+        payload = self._get(_alternative('\r\n  \r\n', '<p>Meeting moved to 3pm.</p>'))
+        self.assertEqual(payload['body_format'], 'text/html')
+        self.assertEqual(payload['body'], 'Meeting moved to 3pm.')
+
+    def test_both_empty_stays_plain(self):
+        payload = self._get(_alternative('', '<p></p><img src="cid:x" alt="">'))
+        self.assertEqual(payload['body_format'], 'text/plain')
+        self.assertEqual(payload['body'], '')
+
+    def test_stub_check_ignores_urls_and_image_markers(self):
+        stub = mail_text.plain_text_is_stub
+        self.assertFalse(stub('Order shipped.',
+                              'Order shipped. <https://t.example.com/a/b/c/d/e/f/g/h/i/j/k>'))
+        self.assertTrue(stub('Order shipped.', 'Order shipped. [image: one two three four '
+                                               'five six seven eight]'))
+        self.assertFalse(stub('Order shipped.', '[image: ] Order shipped.'))
+
+
 class AttachmentTests(_ImapCase):
     def _install_digest(self):
         client = FakeImap(fetch={9: {b'FLAGS': (), b'BODY[]': DIGEST_MESSAGE}})
@@ -1238,6 +1318,30 @@ class HtmlToTextTests(unittest.TestCase):
 
     def test_non_web_links_are_not_surfaced(self):
         self.assertEqual(function.html_to_text('<a href="javascript:x()">Click</a>'), 'Click')
+
+    def test_image_alt_text_is_kept(self):
+        self.assertEqual(function.html_to_text('<p>Item: <img src="x.jpg" alt=" Blue\n mug "></p>'),
+                         'Item: [image: Blue mug]')
+
+    def test_images_without_alt_text_are_dropped(self):
+        self.assertEqual(function.html_to_text('<p>A<img src="x.jpg"><img alt=""></p>'
+                                               '<img alt="\u200c">'), 'A')
+
+    def test_long_links_are_left_out(self):
+        long_href = 'https://t.example.com/c?a=' + 'x' * mail_text.MAX_LINK_CHARS
+        self.assertEqual(function.html_to_text(f'<a href="{long_href}">Learn more</a>'),
+                         'Learn more')
+
+    def test_a_repeated_link_is_shown_once(self):
+        markup = ('<p><a href="https://example.com/o/1">Track</a></p>'
+                  '<p><a href="https://example.com/o/1">Track again</a></p>')
+        self.assertEqual(function.html_to_text(markup),
+                         'Track <https://example.com/o/1>\n\nTrack again')
+
+    def test_invisible_preheader_padding_is_removed(self):
+        markup = ('<p>Ordered: 1 item\u034f \u200c \u2007 \u00ad\u034f \u200c</p>'
+                  '<p>Order # \u202b111-0000000\u202c</p>')
+        self.assertEqual(function.html_to_text(markup), 'Ordered: 1 item\n\nOrder # 111-0000000')
 
 
 if __name__ == '__main__':

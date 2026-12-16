@@ -41,7 +41,13 @@ def body_text(message):
     repaired: a text part that starts with a second MIME header block of its
     own, and a plain-text alternative that a sender generated from its HTML
     with the stylesheet left in. For the latter the HTML is used when there
-    is one, since it is what the plain text was made from.'''
+    is one, since it is what the plain text was made from.
+
+    The HTML is also used when the plain-text alternative is a stub: when
+    it is empty, or when the HTML carries at least STUB_NOVEL_WORDS
+    distinct words the plain text never uses (see plain_text_is_stub).
+    USPS Informed Delivery's digest is one such sender: its plain part
+    leaves out the package section, which is only in the HTML.'''
     part = message.get_body(preferencelist=('plain', 'html'))
     if part is None:
         return '', None
@@ -49,12 +55,46 @@ def body_text(message):
     if part.get_content_type() == 'text/html':
         return html_to_text(content), 'text/html'
     text, had_css = strip_leading_css(content)
-    if had_css:
-        html_part = message.get_body(preferencelist=('html',))
-        if html_part is not None:
-            return (html_to_text(decode_text(html_part, html_part.get_payload(decode=True))),
-                    'text/html')
+    html_part = message.get_body(preferencelist=('html',))
+    if html_part is None:
+        return text.strip(), 'text/plain'
+    html_text = html_to_text(decode_text(html_part, html_part.get_payload(decode=True)))
+    if had_css or plain_text_is_stub(text, html_text):
+        return html_text, 'text/html'
     return text.strip(), 'text/plain'
+
+
+# How many distinct words the HTML alternative must have that the plain text
+# lacks before the plain text counts as a stub. Small on purpose: a missed
+# stub hides content (a package, an item name), while a false alarm only
+# returns the HTML's text, which carries the same content in a noisier form.
+STUB_NOVEL_WORDS = 8
+
+# Link targets and URLs, left out when words are compared: tracking links
+# differ between the two alternatives without the content differing.
+_URL_RE = re.compile(r'<?(?:https?://|mailto:)\S+')
+_WORD_RE = re.compile(r'[^\W\d_]{3,}')
+
+
+def _words(text):
+    '''The distinct words (letters only, three or more, lower-cased) of
+    `text`, with URLs and image markers left out.'''
+    text = _URL_RE.sub(' ', text).replace(_IMAGE_MARKER, ' ')
+    return set(_WORD_RE.findall(text.lower()))
+
+
+def plain_text_is_stub(plain, html_text):
+    '''True when a message's plain-text alternative leaves out content its
+    HTML alternative (already converted to text) has: the plain text has no
+    words at all while the HTML does, or the HTML has at least
+    STUB_NOVEL_WORDS distinct words the plain text never uses.'''
+    html_words = _words(html_text)
+    if not html_words:
+        return False
+    plain_words = _words(plain)
+    if not plain_words:
+        return True
+    return len(html_words - plain_words) >= STUB_NOVEL_WORDS
 
 
 def decode_text(part, payload):
@@ -224,9 +264,28 @@ def attachments(message):
     return found
 
 
+# Links longer than this are left out of converted HTML: they are click
+# trackers (USPS's run to 800 characters or more, several per mail piece)
+# that crowd the text past max_chars without telling a reader anything.
+MAX_LINK_CHARS = 500
+
+# How an image's alt text appears in converted HTML. Some senders (Amazon's
+# order and shipping mail, for one) name what was bought only there.
+_IMAGE_MARKER = '[image: '
+
+# Characters that take up no space: preheader padding (combining grapheme
+# joiner, zero-width joiners and spaces, soft hyphens, BOMs) and the
+# bidirectional controls some senders wrap numbers in.
+_INVISIBLE_RE = re.compile('[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e'
+                           '\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f'
+                           '\u3164\ufeff\uffa0]')
+
+
 class _TextExtractor(HTMLParser):
     '''Flattens HTML to readable text: drops script, style and head, breaks
-    lines at block elements, and keeps each link's target after its text.'''
+    lines at block elements, keeps each image's alt text, and keeps each
+    link's target after its text the first time it appears, unless the
+    target is longer than MAX_LINK_CHARS.'''
 
     _SKIP = {'script', 'style', 'head', 'title', 'noscript', 'template'}
     _BLOCK = {'p', 'div', 'br', 'tr', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
@@ -237,6 +296,7 @@ class _TextExtractor(HTMLParser):
         self.parts = []
         self._skip_depth = 0
         self._links = []
+        self._shown_links = set()
 
     def handle_starttag(self, tag, attrs):
         if tag in self._SKIP:
@@ -245,6 +305,10 @@ class _TextExtractor(HTMLParser):
             self.parts.append('\n')
         if tag == 'a':
             self._links.append(dict(attrs).get('href'))
+        elif tag == 'img' and not self._skip_depth:
+            alt = ' '.join((dict(attrs).get('alt') or '').split())
+            if _INVISIBLE_RE.sub('', alt).strip():
+                self.parts.append(f' {_IMAGE_MARKER}{alt}] ')
 
     def handle_endtag(self, tag):
         if tag in self._SKIP and self._skip_depth:
@@ -253,7 +317,9 @@ class _TextExtractor(HTMLParser):
             self.parts.append('\n')
         if tag == 'a' and self._links:
             href = self._links.pop()
-            if href and href.startswith(('http://', 'https://', 'mailto:')):
+            if (href and href.startswith(('http://', 'https://', 'mailto:'))
+                    and len(href) <= MAX_LINK_CHARS and href not in self._shown_links):
+                self._shown_links.add(href)
                 self.parts.append(f' <{href}>')
 
     def handle_data(self, data):
@@ -270,8 +336,8 @@ def html_to_text(markup):
     except Exception:  # pylint: disable=broad-exception-caught
         # Malformed markup: fall back to stripping tags crudely.
         return html.unescape(re.sub(r'<[^>]+>', ' ', markup)).strip()
-    text = ''.join(parser.parts)
-    text = re.sub(r'[ \t\r\f\v]+', ' ', text)
+    text = _INVISIBLE_RE.sub('', ''.join(parser.parts))
+    text = re.sub(r'[^\S\n]+', ' ', text)
     text = re.sub(r' *\n *', '\n', text)
     text = re.sub(r'\n{3,}', '\n\n', text)
     return text.strip()
