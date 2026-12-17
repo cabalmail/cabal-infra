@@ -1,0 +1,1 @@
+- **cross-spawn bumped to 7.1.2.** Resolves CVE-2026-137199 (command injection on Windows when spawning batch files) in the lockfiles of `react/admin` and `extensions`; a transitive dev-tooling dependency, no runtime change.
