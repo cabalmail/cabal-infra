@@ -238,8 +238,10 @@ TOOLS = [
         'title': 'Read a message',
         'description': (
             'Reads one message: headers, the text of its body (HTML is '
-            'converted to text), and the names and sizes of its attachments. '
-            'Does not mark the message read.'
+            'converted to text, with image descriptions kept), and the names '
+            'and sizes of its attachments. When a message\'s plain-text '
+            'version leaves out content its HTML version has, the HTML is '
+            'used; body_format says which. Does not mark the message read.'
         ),
         'inputSchema': {
             'type': 'object',
