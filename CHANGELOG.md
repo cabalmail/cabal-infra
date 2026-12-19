@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.76.0] - 2026-12-19
+
+### Fixed
+- **MCP `get_message` no longer hides content that is only in the HTML.**
+  When a message's plain-text alternative is empty, or the HTML has at least
+  eight distinct words the plain text never uses (URLs aside), the body is
+  the HTML converted to text instead. USPS Informed Delivery's digest, whose
+  plain part leaves out the package section, now shows it. Converted HTML
+  also keeps image alt text (`[image: ...]`, where some shops name the item
+  bought), drops invisible preheader padding, shows each link target once,
+  and leaves out link targets over 500 characters, so tracking links no
+  longer push the content past `max_chars`.
+
+### Security
+- **cross-spawn bumped to 7.1.2.** Resolves CVE-2026-137199 (command injection on Windows when spawning batch files) in the lockfiles of `react/admin` and `extensions`; a transitive dev-tooling dependency, no runtime change.
+- **Vite dev-server remote code execution.** Bumped `vite` to 8.1.7 in the admin app and 7.3.8 in the browser extensions to resolve CVE-2026-140097 (Dependabot alerts 321 and 322).
+
 ## [1.75.1] - 2026-12-09
 
 ### Security
