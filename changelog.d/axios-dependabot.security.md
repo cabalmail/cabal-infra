@@ -1,0 +1,1 @@
+- **axios bumped to 1.21.0.** Resolves CVE-2026-139876, where a prototype-polluted `unsubscribe` caused an uncaught exception in fetch signal cleanup (Dependabot alert #326).
