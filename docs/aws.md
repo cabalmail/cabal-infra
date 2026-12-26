@@ -78,6 +78,17 @@ After signing up, perform the following steps:
                     "s3-object-lambda:*",
                     "scheduler:*",
                     "servicediscovery:*",
+                    "ses:CreateEmailIdentity",
+                    "ses:DeleteEmailIdentity",
+                    "ses:GetEmailIdentity",
+                    "ses:ListTagsForResource",
+                    "ses:PutEmailIdentityDkimAttributes",
+                    "ses:PutEmailIdentityDkimSigningAttributes",
+                    "ses:PutEmailIdentityFeedbackAttributes",
+                    "ses:PutEmailIdentityMailFromAttributes",
+                    "ses:SendEmail",
+                    "ses:TagResource",
+                    "ses:UntagResource",
                     "sms-voice:DescribeKeywords",
                     "sms-voice:DescribePhoneNumbers",
                     "sms-voice:ListTagsForResource",
@@ -100,6 +111,8 @@ After signing up, perform the following steps:
     (If you don't intend to use this repo to configure AWS Backup, then you may omit the `backup:*` and `backup-storage:*` lines. If you do enable backups (`TF_VAR_BACKUP`), one additional one-time CLI step - the advanced DynamoDB backup-features opt-in - is required for cross-region copy; see [Disaster recovery](./disaster-recovery.md).)
 
     (`kms:*` exists for DNSSEC signing (`TF_VAR_DNSSEC_ENABLED`, off by default). An enumerated grant was tried and abandoned: Terraform's key lifecycle touched new `kms:` actions on every apply stage - more than twenty in all - and chasing them one AccessDenied at a time is not worth it for a policy that already carries `iam:*`. If you don't intend to enable DNSSEC, you may shrink it to `kms:CreateGrant` and `kms:DescribeKey`, and omit the six `route53:` lines that mention `KeySigningKey` or `DNSSEC` - but not `route53:GetDNSSEC`, which Terraform reads unconditionally. See [DNSSEC](./dnssec.md).)
+
+    (The `ses:` lines exist for the [post-deploy mail probe](./mail-probe.md). Terraform creates one SES domain identity for the probe's own subdomain, and `ses:SendEmail` lets the probe deliver its `mx` leg through SES when the runner cannot reach port 25. Nothing else in the repository uses SES, and the account can stay in the SES sandbox.)
 
     (If you don't intend to enable SMS verification through AWS End User Messaging (`TF_VAR_TEN_DLC_CAMPAIGN_REGISTRATION_ID`, unset by default), you may omit the nine `sms-voice:` lines. The 10DLC brand and campaign registration that precedes number provisioning is an operator-run CLI process with its own permissions, not part of this CI policy; see [10DLC SMS registration](./sms-10dlc.md).)
 

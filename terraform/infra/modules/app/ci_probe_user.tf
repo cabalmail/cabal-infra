@@ -37,6 +37,15 @@
 # RECONFIGURE_INTERVAL of the apply, 15 minutes by default.
 # docs/mail-probe.md lists the failure signatures of a probe that ran before
 # that.
+#
+# The probe's mx leg speaks SMTP to the public MX from the runner. Some
+# networks drop outbound port 25, hosted CI runners among them, so when the
+# runner cannot connect the probe hands the same message to Amazon SES, which
+# delivers it to the MX from outside the environment. The SES domain identity
+# at the bottom of this file is what lets it: it covers mail-admin.<first
+# mail domain>, so the probe address is a verified sender and, because an
+# SES account in the sandbox may only send to verified identities, a
+# permitted recipient too. No production access request is needed.
 
 resource "random_password" "ci_probe_password" {
   length           = 24
@@ -84,4 +93,24 @@ resource "aws_dynamodb_table_item" "ci_probe_address" {
   })
 
   depends_on = [aws_cognito_user.ci_probe]
+}
+
+# SES identity for the mx leg's fallback route. Verification is by Easy DKIM:
+# SES mints three tokens and considers the domain verified once the matching
+# CNAMEs resolve. They sit beside mail-admin's own cabal._domainkey record
+# (dmarc_user.tf) under different selectors, so smtp-out's signing is
+# untouched. Nothing but the probe sends through this identity, and the
+# deploy role's ses:SendEmail grant (docs/aws.md) is the only principal that
+# can.
+resource "aws_sesv2_email_identity" "ci_probe" {
+  email_identity = "mail-admin.${var.domains[0].domain}"
+}
+
+resource "aws_route53_record" "ci_probe_ses_dkim" {
+  count   = 3
+  zone_id = var.domains[0].zone_id
+  name    = "${aws_sesv2_email_identity.ci_probe.dkim_signing_attributes[0].tokens[count.index]}._domainkey.mail-admin.${var.domains[0].domain}"
+  type    = "CNAME"
+  ttl     = 3600
+  records = ["${aws_sesv2_email_identity.ci_probe.dkim_signing_attributes[0].tokens[count.index]}.dkim.amazonses.com"]
 }

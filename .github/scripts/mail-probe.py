@@ -3,7 +3,7 @@
 Post-deploy mail probe: prove that mail flows end to end through a freshly
 rolled environment, driven entirely from the outside.
 
-Two legs, both run from wherever this script executes (a GitHub-hosted
+Two legs, both started from wherever this script executes (a GitHub-hosted
 runner in CI, or an operator's shell):
 
   api  Sign in to Cognito as the probe user and PUT /send, exactly as the
@@ -19,6 +19,16 @@ runner in CI, or an operator's shell):
        smtp-in milters stamp. This is the only leg that touches smtp-in:
        smtp-out routes hosted domains straight to imap, so an api-only probe
        is blind to a broken smtp-in roll.
+
+       Some networks drop outbound port 25 before it leaves them, hosted
+       CI runners among them. When the runner cannot even open a TCP
+       connection to the MX, the leg hands the same message to Amazon SES
+       instead (--mx-route auto, the default), and SES delivers it to the
+       MX on port 25 from outside the environment. The path past the NLB
+       and the assertion are the same; what is lost is the probe's own
+       STARTTLS check. A refused connection or a session that fails after
+       connecting is a failure, never a fallback. The SES identity is
+       provisioned with the probe user; nothing else sends through it.
 
 Reception is checked through the API (/list_messages, /list_envelopes,
 /fetch_message), which also exercises the Lambda-side master-user IMAP
@@ -55,7 +65,9 @@ import hashlib
 import hmac
 import json
 import os
+import errno
 import smtplib
+import socket
 import ssl
 import struct
 import subprocess
@@ -75,10 +87,15 @@ LOG_TAG = "[mail-probe]"
 SUBJECT_PREFIX = "[ci-probe]"
 PROBE_HEADER = "X-Cabal-Test-Probe"
 LEGS = ("api", "mx")
+MX_ROUTES = ("auto", "direct", "ses")
 DEFAULT_USERNAME = "ci-probe"
 DEFAULT_PASSWORD_PARAM = "/cabal/ci-probe/password"
 HTTP_TIMEOUT = 30
 SMTP_TIMEOUT = 90
+CONNECT_TIMEOUT = 20    # seconds for the bare TCP connect that decides direct vs SES
+# Connect errors that mean the packet never got an answer: what a network
+# that drops outbound port 25 looks like from the inside.
+UNANSWERED_ERRNOS = {errno.ETIMEDOUT, errno.ENETUNREACH, errno.EHOSTUNREACH}
 POLL_INTERVAL = 10
 LIST_WINDOW = 50        # newest messages per folder the probe inspects
 SWEEP_WINDOW = 100      # newest messages per folder the sweep inspects
@@ -431,6 +448,62 @@ def resolve_mx(domain):
     return parse_mx(result.stdout)
 
 
+def unanswered(err):
+    """True when a connect error means nothing answered, rather than a refusal."""
+    if isinstance(err, socket.gaierror):
+        return False
+    # socket.timeout is TimeoutError from Python 3.10 on; older interpreters
+    # raise it as a separate OSError subclass.
+    return (isinstance(err, (TimeoutError, socket.timeout))
+            or getattr(err, "errno", None) in UNANSWERED_ERRNOS)
+
+
+def port_25_blocked(mx_host):
+    """
+    Opens and closes a bare TCP connection to mx_host:25. Returns None when it
+    connects, or the error text when nothing answered, which is all a runner
+    whose network drops port 25 can observe. Anything else (a refusal, a name
+    that does not resolve) is a failure of the environment and raises.
+    """
+    try:
+        socket.create_connection((mx_host, 25), timeout=CONNECT_TIMEOUT).close()
+    except OSError as err:
+        if unanswered(err):
+            return str(err) or type(err).__name__
+        raise ProbeError(f"mx leg: could not connect to {mx_host}:25: {err}") from None
+    return None
+
+
+def ses_request(address, subject):
+    """The sesv2 SendEmail request for the mx leg's message, From and To the probe address."""
+    return {
+        "FromEmailAddress": address,
+        "Destination": {"ToAddresses": [address]},
+        "Content": {"Simple": {
+            "Subject": {"Data": subject, "Charset": "UTF-8"},
+            "Body": {"Text": {"Data": BODY_TEXT, "Charset": "UTF-8"}},
+            "Headers": [{"Name": PROBE_HEADER, "Value": "mail-probe"}],
+        }},
+    }
+
+
+def send_via_ses(region, address, subject):
+    """Hands the mx leg's message to SES, which delivers it to the MX. Returns the message id."""
+    try:
+        result = subprocess.run(
+            ["aws", "sesv2", "send-email", "--region", region,
+             "--cli-input-json", json.dumps(ses_request(address, subject)),
+             "--query", "MessageId", "--output", "text"],
+            capture_output=True, text=True, check=True, timeout=60)
+    except FileNotFoundError:
+        raise ProbeError("mx leg: aws CLI not found, so the SES route is unavailable") from None
+    except subprocess.TimeoutExpired:
+        raise ProbeError("mx leg: timed out calling SES SendEmail") from None
+    except subprocess.CalledProcessError as err:
+        raise ProbeError(f"mx leg: SES SendEmail failed: {squash(err.stderr, 300)}") from None
+    return result.stdout.strip()
+
+
 def _smtp_session(mx_host, verify):
     """A port-25 session, with STARTTLS negotiated when the server offers it."""
     smtp = smtplib.SMTP(mx_host, 25, timeout=SMTP_TIMEOUT)
@@ -552,6 +625,10 @@ def parse_args(argv):
     parser.add_argument("--legs", default=",".join(LEGS),
                         help="comma-separated subset of api,mx (default both)")
     parser.add_argument("--mx-host", help="skip the MX lookup and deliver the mx leg here")
+    parser.add_argument("--mx-route", choices=MX_ROUTES, default="auto",
+                        help="how the mx leg reaches the MX: direct from here, through "
+                             "SES, or auto (direct, falling back to SES only when port "
+                             "25 cannot be reached from here; the default)")
     parser.add_argument("--label",
                         help="unique token for this run's subjects (default: GitHub run id, else random)")
     parser.add_argument("--send-budget", type=int, default=180,
@@ -598,6 +675,7 @@ def run(args):  # pylint: disable=too-many-locals,too-many-branches,too-many-sta
     subjects = {f"{SUBJECT_PREFIX} {leg} {label}": leg for leg in args.legs}
     by_leg = {leg: subject for subject, leg in subjects.items()}
     sent_at = {}
+    mx_route = None
     if "api" in args.legs:
         result = send_via_api(api, address, by_leg["api"], time.monotonic() + args.send_budget)
         sent_at["api"] = time.monotonic()
@@ -611,9 +689,21 @@ def run(args):  # pylint: disable=too-many-locals,too-many-branches,too-many-sta
             mx_host = hosts[0] if hosts else f"smtp-in.{config['control_domain']}"
             if not hosts:
                 annotate("warning", f"mail probe: no MX found for {domain}; using {mx_host}")
-        tls = send_via_mx(mx_host, address, by_leg["mx"])
+        blocked = None if args.mx_route == "ses" else port_25_blocked(mx_host)
+        if blocked and args.mx_route == "direct":
+            raise ProbeError(f"mx leg: could not connect to {mx_host}:25: {blocked}")
+        if blocked:
+            annotate("warning", f"mail probe: this runner could not reach {mx_host}:25 "
+                                f"({blocked}); delivering the mx leg through SES instead")
+        if blocked or args.mx_route == "ses":
+            message_id = send_via_ses(config["region"], address, by_leg["mx"])
+            mx_route = "SES"
+            log(f"mx leg: SES accepted the message for {mx_host} (message id {message_id})")
+        else:
+            tls = send_via_mx(mx_host, address, by_leg["mx"])
+            mx_route = "direct"
+            log(f"mx leg: {mx_host}:25 accepted the message (STARTTLS {tls})")
         sent_at["mx"] = time.monotonic()
-        log(f"mx leg: {mx_host}:25 accepted the message (STARTTLS {tls})")
 
     seen = wait_for_delivery(api, subjects, time.monotonic() + args.reception_budget)
     verify_deadline = time.monotonic() + 120
@@ -633,7 +723,7 @@ def run(args):  # pylint: disable=too-many-locals,too-many-branches,too-many-sta
             raise ProbeError("mx leg: the message arrived without an Authentication-Results "
                              "header (smtp-in's milters did not stamp it)")
         rows.append(("mx", seen_at - sent_at["mx"],
-                     f"Authentication-Results: {squash(results[0])}"))
+                     f"{mx_route}; Authentication-Results: {squash(results[0])}"))
     for leg, latency, evidence in rows:
         log(f"{leg} leg: OK after {latency:.0f}s; {evidence}")
     write_summary(label, rows)
