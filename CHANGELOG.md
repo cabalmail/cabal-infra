@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.76.1] - 2026-12-26
+
+### Changed
+- **Post-deploy mail probe delivers its `mx` leg through Amazon SES when the
+  runner cannot reach port 25.** A hosted runner's network can drop outbound
+  port 25, which failed the probe on a healthy environment. The leg now opens
+  a bare TCP connection first; if nothing answers it hands the same message to
+  SES, which delivers to the MX from outside the environment, and raises a
+  warning. A refused connection or a failed session is still a failure.
+  Terraform adds an SES domain identity for the probe's `mail-admin`
+  subdomain and its DKIM records; the deploy role's hand-managed policy needs
+  the `ses:` actions now listed in `docs/aws.md` before that apply.
+  `--mx-route direct|ses` pins the route for a manual run.
+
+### Security
+- **axios bumped to 1.21.0.** Resolves CVE-2026-139876, where a prototype-polluted `unsubscribe` caused an uncaught exception in fetch signal cleanup (Dependabot alert #326).
+
 ## [1.76.0] - 2026-12-19
 
 ### Fixed
