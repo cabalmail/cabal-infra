@@ -25,7 +25,8 @@ message; the claim is then left to lapse, so a repeat is refused for a minute
 and sends after that. Unlike /send, a claim or count that cannot be written
 refuses the send, because the daily limit would mean nothing otherwise.
 
-Event: {"user", "grant_id", "to", "subject", "text", "request_id"}. Result:
+Event: {"user", "grant_id", "to", "subject", "text", "request_id",
+"in_reply_to"?}. Result:
 {"ok": true, "duplicate": bool, "remaining_today": N or null} or {"ok": false,
 "error": "..."}, the error being fit to show the agent.
 '''
@@ -61,6 +62,7 @@ import smtp_session # pylint: disable=import-error
 MAX_SUBJECT_CHARS = 200
 MAX_TEXT_CHARS = 50000
 REQUEST_ID_RE = re.compile(r'^[A-Za-z0-9._:-]{1,128}\Z')
+MESSAGE_ID_RE = re.compile(r'^<[!-;=?-~]{1,250}>\Z')
 _HEADER_FORBIDDEN_RE = re.compile(r'[\x00-\x1f\x7f\x85\u2028\u2029]')
 _TEXT_FORBIDDEN_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
 
@@ -181,18 +183,23 @@ def checked_message(event, rules):
         raise Refused(f'text must be plain text of at most {MAX_TEXT_CHARS} characters.')
     if not isinstance(request_id, str) or not REQUEST_ID_RE.match(request_id):
         raise Refused('request_id is required: 1 to 128 letters, digits, and . _ : -')
-    return {'to': to_addr, 'subject': subject.strip(), 'text': text, 'request_id': request_id}
+    answers = event.get('in_reply_to')
+    if answers is not None and (not isinstance(answers, str) or not MESSAGE_ID_RE.match(answers)):
+        raise Refused('in_reply_to must be a message_id, like <abc@example.net>.')
+    return {'to': to_addr, 'subject': subject.strip(), 'text': text,
+            'request_id': request_id, 'in_reply_to': answers}
 
 
 def build_message(user, grant_id, sender, message):
     '''The outbound message. Its Message-Id comes from the request_id, so a
     repeat that does go out twice is the same message to a mail client.'''
     local = hashlib.sha256(f'{grant_id}\n{message["request_id"]}'.encode()).hexdigest()[:40]
+    answers = [message['in_reply_to']] if message['in_reply_to'] else []
     msg = compose_message(
         message['subject'], format_mailbox(sender_display_name(user), sender),
         {'to': message['to'], 'cc': '', 'bcc': '',
          'message_id': [f'<agent.{local}@{sender.rpartition("@")[2]}>'],
-         'in_reply_to': [], 'references': []},
+         'in_reply_to': answers, 'references': answers},
         message['text'], '')
     # RFC 3834: automatic mail, not to be answered automatically.
     msg['Auto-Submitted'] = 'auto-generated'
@@ -214,7 +221,8 @@ def count_key(grant_id):
 
 def message_digest(sender, message):
     '''Tells a repeat from a different message under a used request_id.'''
-    parts = [sender, message['to'], message['subject'], message['text']]
+    parts = [sender, message['to'], message['subject'], message['text'],
+             message['in_reply_to']]
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 

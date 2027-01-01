@@ -199,10 +199,11 @@ def oauth_public_view(row):
         'folders': oauth_folders(row),
         'access': row.get('access') or DEFAULT_OAUTH_ACCESS,
         'max_access': row.get('scope_access'),
-        # No OAuth scope covers feeds or sending; only a minted token can
-        # have them.
+        # No OAuth scope covers feeds, sending or verified messages; only
+        # a minted token can have them.
         'feeds': False,
         'send': None,
+        'verified': None,
         'created_at': _int_or_none(row.get('created_at')),
         'connected_at': _int_or_none(row.get('connected_at')),
         'expires_at': None,

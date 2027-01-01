@@ -24,6 +24,7 @@ from helper import upload_object # pylint: disable=import-error
 from helper import validate_uid # pylint: disable=import-error
 from helper import CACHE_BUCKET, SMTP_HOST # pylint: disable=import-error
 from helper import MaintenanceError, maintenance_response # pylint: disable=import-error
+from sent_record import record_sent # pylint: disable=import-error
 import smtp_session # pylint: disable=import-error
 
 # Sending is SMTP-first: outbound delivery never blocks on IMAP. The
@@ -94,6 +95,10 @@ def handler(event, _context):  # pylint: disable=too-many-return-statements
     # delivery - see _duplicate_response.
     if message_id and not _claim_send(message_id):
         return _duplicate_response(message_id)
+
+    # Before SMTP, so the record is there when the message arrives. It is what
+    # lets a recipient's agent tell this user's own message from a forgery.
+    record_sent(_dedupe_table, user, msg)
 
     # Everything between the claim and a confirmed handoff runs under the
     # claim, so anything that raises in here has to take the claim with it:

@@ -50,6 +50,9 @@ def describe(send_from, send_to):
                          'description': 'The message, as plain text.'},
                 'request_id': {'type': 'string', 'pattern': '^[A-Za-z0-9._:-]{1,128}$',
                                'description': 'Your own unique name for this message.'},
+                'in_reply_to': {'type': 'string',
+                                'description': 'The message_id of the message this answers, '
+                                               'so that mail apps show them together.'},
             },
             'required': ['to', 'subject', 'text', 'request_id'],
             'additionalProperties': False,
@@ -77,7 +80,8 @@ def _client():
 
 def tool_send_message(grant, arguments):
     '''Sends one message through agent_send.'''
-    request = {key: arguments.get(key) for key in ('to', 'subject', 'text', 'request_id')}
+    request = {key: arguments.get(key) for key in ('to', 'subject', 'text', 'request_id',
+                                                  'in_reply_to')}
     request.update({'user': grant.user, 'grant_id': grant.grant_id})
     try:
         answer = _client().invoke(FunctionName=FUNCTION_NAME, InvocationType='RequestResponse',

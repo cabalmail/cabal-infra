@@ -112,6 +112,11 @@ fi
 if grep -qE '^[[:space:]]*(from|import)[[:space:]]+smtp_session' function.py 2>/dev/null; then
   cp ../_shared/smtp_session.py ./build/smtp_session.py
 fi
+# send records who sent what and mcp checks it (in its verified_tool.py), both
+# through sent_record; stdlib-only module.
+if grep -qE '^[[:space:]]*(from|import)[[:space:]]+sent_record' ./*.py 2>/dev/null; then
+  cp ../_shared/sent_record.py ./build/sent_record.py
+fi
 # fetch_bimi rasterizes BIMI SVG logos to PNG with a bundled static resvg
 # binary (fetched + sha256-verified at build time, not committed). It ships
 # at the zip root so the handler can exec /var/task/resvg. resvg only has a

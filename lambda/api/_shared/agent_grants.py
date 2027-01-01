@@ -57,6 +57,8 @@ CAP_READ_FEEDS = 'read_feeds'
 # Sending plain-text mail under the rules in the grant's `send` map. Like
 # feeds, stored on the grant rather than part of a level.
 CAP_SEND = 'send'
+# Reading only the messages that verify, under the grant's `verified` map.
+CAP_READ_VERIFIED = 'read_verified'
 # Each access level is a named preset of capabilities, widest last.
 ACCESS_CAPABILITIES = {
     ACCESS_NONE: (),
@@ -87,6 +89,8 @@ MAX_LABEL_LEN = 64
 DEFAULT_SEND_LIMIT = 20
 MAX_SEND_LIMIT = 100
 MAX_SEND_RECIPIENTS = 10
+MAX_VERIFIED = 10
+_USERNAME_RE = re.compile(r'^[A-Za-z0-9._@+-]{1,128}\Z')
 _MAX_ADDRESS_LEN = 254
 # Plain ASCII on purpose: it refuses the invisible characters an address can
 # pick up when copied from a message, and has no comma, so a list of them can
@@ -216,37 +220,76 @@ def validate_send(value):
     return {'from': sender, 'to': sorted(unique.values()), 'daily_limit': limit}
 
 
-def require_own_sender(user, send):
-    '''Raises ValueError unless `user` owns the address `send` sends from.
-    agent_send checks again on every message; this is so a mistake shows when
-    the owner makes it.'''
-    if send is None:
-        return
+def validate_verified(value):
+    '''Whose messages the agent may read, or None when it reads none this way
+    (the default; false takes the permission away in an update).
+
+    {"at": the agent's own address, "users": [Cabalmail usernames],
+    "addresses": [addresses they may write from]}.'''
+    if value is None or value is False:
+        return None
+    if not isinstance(value, dict) or set(value) - {'at', 'users', 'addresses'}:
+        raise ValueError('verified must be false, or an object with at, users and addresses')
+    at_addr = validate_address(value.get('at'), 'verified.at')
+    for field in ('users', 'addresses'):
+        entries = value.get(field)
+        if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_VERIFIED:
+            raise ValueError(f'verified.{field} must be a list of 1 to {MAX_VERIFIED}')
+    for name in value['users']:
+        if not isinstance(name, str) or not _USERNAME_RE.match(name):
+            raise ValueError('verified.users must be Cabalmail usernames')
+    addresses = {validate_address(addr, 'verified.addresses').casefold(): addr
+                 for addr in value['addresses']}
+    return {'at': at_addr, 'users': sorted(set(value['users'])),
+            'addresses': sorted(addresses.values())}
+
+
+def require_own_address(user, address, field):
+    '''Raises ValueError unless `user` owns `address`. For the address an
+    agent sends from, agent_send checks again on every message; this is so a
+    mistake shows when the owner makes it.'''
     if 'addresses' not in _TABLE_CACHE:
         _TABLE_CACHE['addresses'] = boto3.resource('dynamodb').Table(ADDRESSES_TABLE)
-    row = _TABLE_CACHE['addresses'].get_item(Key={'address': send['from']}).get('Item') or {}
+    row = _TABLE_CACHE['addresses'].get_item(Key={'address': address}).get('Item') or {}
     # Slash-delimited: an address can be assigned to several users.
     if user not in (row.get('user') or '').split('/'):
-        raise ValueError('send.from must be one of your own addresses')
+        raise ValueError(f'{field} must be one of your own addresses')
 
 
-def validate_scope(access, feeds, folders=None, send=None):
+def validate_scope(access, feeds, folders=None, send=None, verified=None):
     '''Refuses a combination that means nothing: a grant that reaches no mail,
-    no feeds and cannot send, or folders on one that has no mail access.'''
+    no feeds and cannot send, or folders on one that has no mail access. And
+    one that defeats itself: verified messages only, plus the whole mailbox.'''
     if access != ACCESS_NONE:
+        if verified:
+            raise ValueError('verified needs access "none": a grant that can read the '
+                             'mailbox sees messages that do not verify too')
         return
-    if not feeds and not send:
-        raise ValueError('access "none" needs feeds to be true, or send')
+    if not feeds and not send and not verified:
+        raise ValueError('access "none" needs feeds to be true, or send or verified')
     if folders is not None:
         raise ValueError('folders do not apply when access is "none"')
 
 
 def grant_capabilities(item):
-    '''The capabilities a grant row carries: its access level's, plus feeds
-    and sending.'''
+    '''The capabilities a grant row carries: its access level's, plus feeds,
+    sending and verified messages.'''
     feeds = (CAP_READ_FEEDS,) if item.get('feeds') is True else ()
     send = (CAP_SEND,) if grant_send(item) else ()
-    return capabilities_for(item.get('access')) + feeds + send
+    verified = (CAP_READ_VERIFIED,) if grant_verified(item) else ()
+    return capabilities_for(item.get('access')) + feeds + send + verified
+
+
+def grant_verified(item):
+    '''A grant row's rules for verified messages, or None. They count only on a
+    row with no mail access, and a map that is not whole is read as none.'''
+    rules = (item or {}).get('verified')
+    if not isinstance(rules, dict) or item.get('access') != ACCESS_NONE:
+        return None
+    if not all(rules.get(field) for field in ('at', 'users', 'addresses')):
+        return None
+    return {'at': rules['at'], 'users': list(rules['users']),
+            'addresses': list(rules['addresses'])}
 
 
 def grant_send(item):
@@ -319,6 +362,7 @@ def public_view(item, now=None):
         'access': item.get('access'),
         'feeds': item.get('feeds') is True,
         'send': grant_send(item),
+        'verified': grant_verified(item),
         'created_at': _int_or_none(item.get('created_at')),
         'expires_at': _int_or_none(item.get('expires_at')),
         'last_used_at': _int_or_none(item.get('last_used_at')),
