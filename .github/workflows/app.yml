@@ -671,7 +671,7 @@ jobs:
     - name: pylint
       # Handler-sibling modules shipped in a zip (mcp/mail_text.py and
       # push_dispatch's) are missed by the */function.py glob, so name them.
-      run: pip install pylint && cd ./lambda/api && pylint --rcfile .pylintrc _shared/*.py */function.py mcp/mail_text.py push_dispatch/apns.py push_dispatch/fcm.py
+      run: pip install pylint && cd ./lambda/api && pylint --rcfile .pylintrc _shared/*.py */function.py mcp/feed_tools.py mcp/mail_text.py mcp/tool_support.py push_dispatch/apns.py push_dispatch/fcm.py
 
     - name: build
       env:

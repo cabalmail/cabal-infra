@@ -103,7 +103,9 @@ fi
 # URL normalizer, guarded HTTP fetch, feed parser, cadence math. They import
 # only each other, the stdlib, and the third-party pins in the consuming
 # function's requirements.txt; ship the whole set whenever any is imported.
-if grep -qE '^[[:space:]]*(from|import)[[:space:]]+rss_' function.py 2>/dev/null; then
+# Every sibling module is scanned, not just function.py: in mcp the import is
+# in feed_tools.py.
+if grep -qE '^[[:space:]]*(from|import)[[:space:]]+rss_' ./*.py 2>/dev/null; then
   cp ../_shared/rss_*.py ./build/
 fi
 # send imports smtp_session (private-submission dial); stdlib-only module.

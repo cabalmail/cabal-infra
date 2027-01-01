@@ -286,6 +286,9 @@ SCHEMAS = {
                                   {'favorite_by_feed': ('user_feed', 'favorite_key'),
                                    'by_updated': ('user_feed', 'updated_key')}),
     'cabal-user-preferences': (['user'], {}),
+    # Bound by helper.py at import.
+    'cabal-addresses': (['address'], {}),
+    'cabal-user-domain-access': (['user', 'domain'], {}),
     'cabal-user-rules': (['user'], {}),
     'cabal-user-rules-audit': (['user', 'ts'], {}),
 }

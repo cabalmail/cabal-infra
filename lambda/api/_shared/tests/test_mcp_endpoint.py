@@ -18,7 +18,6 @@ change (a palette slot, \\Seen, or a UID MOVE between granted folders). The
 flag palette is read from a fake preferences table.'''
 import base64
 import datetime
-import importlib.util
 import json
 import os
 import re
@@ -97,9 +96,9 @@ import helper  # noqa: E402  pylint: disable=wrong-import-position,unused-import
 
 import mail_text  # noqa: E402  pylint: disable=wrong-import-position,import-error
 
-_SPEC = importlib.util.spec_from_file_location('mcp_function', _FUNCTION_PATH)
-function = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(function)
+import mcp_loader  # noqa: E402  pylint: disable=wrong-import-position
+
+function, _, _ = mcp_loader.load_mcp()
 
 # --- fake IMAP --------------------------------------------------------------
 

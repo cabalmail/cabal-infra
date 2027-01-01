@@ -23,7 +23,8 @@ rather than a 500; the gateway response in mcp.tf adds the header that tells
 an OAuth client where to sign in). A live credential yields an Allow for the
 method being called, with the grant's identity and scope in the context the
 /mcp Lambda reads: the user, the grant id, the access level, the capabilities
-it grants (the write tools the MCP server may offer) and the folders. API
+it grants (the write tools and feed tools the MCP server may offer) and the
+folders (none for a grant with no mail access). API
 Gateway is configured not to cache the result, so revoking a minted grant
 takes effect on the next request.
 
@@ -37,8 +38,8 @@ which can lower the agent to read-only.
 '''
 import time
 from agent_grants import ( # pylint: disable=import-error
-    DEFAULT_FOLDERS,
-    capabilities_for,
+    grant_capabilities,
+    grant_folders,
     grants_table,
     is_live,
     is_token_shaped,
@@ -100,8 +101,9 @@ def grant_policy(event, token):
         'user': item['user'],
         'grant_id': item['grant_id'],
         'access': item['access'],
-        'capabilities': ','.join(capabilities_for(item['access'])),
-        'folders': ','.join(sorted(item.get('folders') or DEFAULT_FOLDERS)),
+        'capabilities': ','.join(grant_capabilities(item)),
+        # Empty for a grant with no mail access.
+        'folders': ','.join(grant_folders(item)),
     })
 
 

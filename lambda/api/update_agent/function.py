@@ -1,12 +1,13 @@
-'''Renames one of the caller's agents, or changes its access level or the
-folders it covers.
+'''Renames one of the caller's agents, or changes its access level, the
+folders it covers or whether it may read feeds.
 
 docs/1.x/agent-access-settings-plan.md. Works on both kinds of agent that
 get_agent_access lists:
 
-- a minted token (16-hex `agent_id`): its grant row's label, access and
-  folders. The authorizer reads them on every request, so a change applies
-  to the next one. A revoked or expired grant cannot be changed.
+- a minted token (16-hex `agent_id`): its grant row's label, access, folders
+  and feeds. Only a token can have access "none" (no mail) or feeds. The
+  authorizer reads them on every request, so a change applies to the next
+  one. A revoked or expired grant cannot be changed.
 - an OAuth agent (`oauth-<client id>`): its row's label, access and folders.
   The access level can only narrow what the agent's token scopes allow: an
   agent whose token carries the flag scope can be held to read_only, and one
@@ -14,9 +15,9 @@ get_agent_access lists:
   its row says, until it signs in again with that scope.
 
 Body: {"agent_id": "...", "label": "..."?, "access": "read_only" |
-"read_flag" | "read_write"?, "folders": ["INBOX", ...]?}; at least one of
-label, access and folders. Response: the agent as get_agent_access shows
-it.
+"read_flag" | "read_write" | "none"?, "folders": ["INBOX", ...]?, "feeds":
+true | false?}; at least one of label, access, folders and feeds. Response:
+the agent as get_agent_access shows it.
 '''
 import time
 from agent_access import ( # pylint: disable=import-error
@@ -37,8 +38,11 @@ from agent_grants import ( # pylint: disable=import-error
     public_view,
     response,
     user_grants,
+    validate_access,
+    validate_feeds,
     validate_folders,
     validate_label,
+    validate_scope,
 )
 
 
@@ -54,12 +58,17 @@ def handler(event, _context):
         if body.get('label') is not None:
             changes['label'] = validate_label(body.get('label'))
         if body.get('access') is not None:
-            changes['access'] = validate_settable_access(body.get('access'))
+            changes['access'] = (validate_settable_access if kind == KIND_OAUTH
+                                 else validate_access)(body.get('access'))
         if body.get('folders') is not None:
             # Stored as a string set on both kinds of row, as minting does.
             changes['folders'] = set(validate_folders(body.get('folders')))
+        if body.get('feeds') is not None:
+            if kind == KIND_OAUTH:
+                raise ValueError('feeds can only be given to a token')
+            changes['feeds'] = validate_feeds(body.get('feeds'))
         if not changes:
-            raise ValueError('nothing to change: give label, access or folders')
+            raise ValueError('nothing to change: give label, access, folders or feeds')
     except ValueError as err:
         return response(400, {'status': f'Invalid input: {err}'})
     if kind == KIND_OAUTH:
@@ -75,11 +84,13 @@ def _update_expression(changes):
 
 
 def _scope_suffix(changes):
-    '''The new access level and folders for the log line, so a widening is
-    on record. Never the label, which the owner typed.'''
+    '''The new access level, feeds and folders for the log line, so a widening
+    is on record. Never the label, which the owner typed.'''
     parts = ''
     if 'access' in changes:
         parts += f' access={changes["access"]}'
+    if 'feeds' in changes:
+        parts += f' feeds={changes["feeds"]}'
     if 'folders' in changes:
         parts += f' folders={",".join(sorted(changes["folders"]))}'
     return parts
@@ -96,6 +107,11 @@ def update_token(user, grant_id, changes):
         return response(404, {'status': 'No such agent'})
     if not is_live(match, now):
         return response(409, {'status': 'This agent was removed or has expired'})
+    after = dict(match, **changes)
+    try:
+        validate_scope(after.get('access'), after.get('feeds') is True, changes.get('folders'))
+    except ValueError as err:
+        return response(400, {'status': f'Invalid input: {err}'})
     expression, names, values = _update_expression(changes)
     names['#u'] = 'user'
     values[':user'] = user
