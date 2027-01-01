@@ -54,6 +54,9 @@ CAP_MOVE = 'move'
 # Reading the owner's RSS feeds. Not a level's: a grant stores it on its own
 # (`feeds`), beside whatever mail access it has.
 CAP_READ_FEEDS = 'read_feeds'
+# Sending plain-text mail under the rules in the grant's `send` map. Like
+# feeds, stored on the grant rather than part of a level.
+CAP_SEND = 'send'
 # Each access level is a named preset of capabilities, widest last.
 ACCESS_CAPABILITIES = {
     ACCESS_NONE: (),
@@ -80,6 +83,18 @@ DEFAULT_EXPIRY_DAYS = 90
 MAX_EXPIRY_DAYS = 365
 MAX_ACTIVE_GRANTS = 10
 MAX_LABEL_LEN = 64
+
+DEFAULT_SEND_LIMIT = 20
+MAX_SEND_LIMIT = 100
+MAX_SEND_RECIPIENTS = 10
+_MAX_ADDRESS_LEN = 254
+# Plain ASCII on purpose: it refuses the invisible characters an address can
+# pick up when copied from a message, and has no comma, so a list of them can
+# travel comma-joined in the authorizer's context.
+_ADDRESS_RE = re.compile(
+    r'^[A-Za-z0-9._%+=-]{1,64}@'
+    r'(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\Z')
+ADDRESSES_TABLE = 'cabal-addresses'
 _LABEL_FORBIDDEN_RE = re.compile(r'[\x00-\x1f\x7f]')
 
 _TABLE_CACHE = {}
@@ -168,21 +183,80 @@ def validate_feeds(value):
     return value
 
 
-def validate_scope(access, feeds, folders=None):
-    '''Refuses a combination that means nothing: a grant that reaches neither
-    mail nor feeds, or folders on one that has no mail access.'''
+def validate_address(value, field):
+    '''One bare email address.'''
+    if not isinstance(value, str) or not value:
+        raise ValueError(f'{field} must be an email address')
+    if len(value) > _MAX_ADDRESS_LEN or not _ADDRESS_RE.match(value):
+        raise ValueError(f'{field} is not a plain email address: {value!a} (a copied '
+                         'address can contain invisible characters; try typing it)')
+    return value
+
+
+def validate_send(value):
+    '''The grant's sending rules, or None when it may not send (the default;
+    false says the same, which is how an update takes the permission away).
+
+    {"from": address, "to": [addresses], "daily_limit": N}. The limit counts
+    messages per UTC day and is DEFAULT_SEND_LIMIT unless given.'''
+    if value is None or value is False:
+        return None
+    if not isinstance(value, dict) or set(value) - {'from', 'to', 'daily_limit'}:
+        raise ValueError('send must be false, or an object with from, to and daily_limit')
+    sender = validate_address(value.get('from'), 'send.from')
+    recipients = value.get('to')
+    if not isinstance(recipients, list) or not recipients:
+        raise ValueError('send.to must be a non-empty list of email addresses')
+    if len(recipients) > MAX_SEND_RECIPIENTS:
+        raise ValueError(f'send.to may list at most {MAX_SEND_RECIPIENTS} addresses')
+    unique = {validate_address(addr, 'send.to').casefold(): addr for addr in recipients}
+    limit = value.get('daily_limit', DEFAULT_SEND_LIMIT)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_SEND_LIMIT:
+        raise ValueError(f'send.daily_limit must be between 1 and {MAX_SEND_LIMIT}')
+    return {'from': sender, 'to': sorted(unique.values()), 'daily_limit': limit}
+
+
+def require_own_sender(user, send):
+    '''Raises ValueError unless `user` owns the address `send` sends from.
+    agent_send checks again on every message; this is so a mistake shows when
+    the owner makes it.'''
+    if send is None:
+        return
+    if 'addresses' not in _TABLE_CACHE:
+        _TABLE_CACHE['addresses'] = boto3.resource('dynamodb').Table(ADDRESSES_TABLE)
+    row = _TABLE_CACHE['addresses'].get_item(Key={'address': send['from']}).get('Item') or {}
+    # Slash-delimited: an address can be assigned to several users.
+    if user not in (row.get('user') or '').split('/'):
+        raise ValueError('send.from must be one of your own addresses')
+
+
+def validate_scope(access, feeds, folders=None, send=None):
+    '''Refuses a combination that means nothing: a grant that reaches no mail,
+    no feeds and cannot send, or folders on one that has no mail access.'''
     if access != ACCESS_NONE:
         return
-    if not feeds:
-        raise ValueError('access "none" needs feeds to be true')
+    if not feeds and not send:
+        raise ValueError('access "none" needs feeds to be true, or send')
     if folders is not None:
         raise ValueError('folders do not apply when access is "none"')
 
 
 def grant_capabilities(item):
-    '''The capabilities a grant row carries: its access level's, plus feeds.'''
+    '''The capabilities a grant row carries: its access level's, plus feeds
+    and sending.'''
     feeds = (CAP_READ_FEEDS,) if item.get('feeds') is True else ()
-    return capabilities_for(item.get('access')) + feeds
+    send = (CAP_SEND,) if grant_send(item) else ()
+    return capabilities_for(item.get('access')) + feeds + send
+
+
+def grant_send(item):
+    '''A grant row's sending rules in plain types, or None when it may not
+    send. A map that is not whole is read as none.'''
+    send = (item or {}).get('send')
+    if not isinstance(send, dict) or not send.get('from') or not send.get('to'):
+        return None
+    return {'from': send['from'], 'to': list(send['to']),
+            'daily_limit': int(send.get('daily_limit') or 0)}
 
 
 def grant_folders(item):
@@ -244,6 +318,7 @@ def public_view(item, now=None):
         'folders': grant_folders(item),
         'access': item.get('access'),
         'feeds': item.get('feeds') is True,
+        'send': grant_send(item),
         'created_at': _int_or_none(item.get('created_at')),
         'expires_at': _int_or_none(item.get('expires_at')),
         'last_used_at': _int_or_none(item.get('last_used_at')),

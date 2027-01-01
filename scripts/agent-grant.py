@@ -10,9 +10,10 @@ needed. See docs/agent-access.md.
 Grants cover INBOX unless minted with ``--folder`` (repeatable), and are
 read-only unless minted with ``--access read_flag``, which also lets the agent
 add your own custom flags, or ``--access read_write``, which also lets it mark
-messages read or unread and move them between its folders (it never deletes or
-sends). ``--feeds`` also lets the agent read your RSS feeds; with ``--access
-none`` it can read feeds and no mail at all. The token is shown once,
+messages read or unread and move them between its folders (it never deletes). ``--feeds`` also lets the agent read your RSS feeds; with ``--access
+none`` it can read feeds and no mail at all. ``--send-from`` and ``--send-to``
+let it send plain-text mail from that one address of yours to those addresses
+only, at most ``--send-limit`` messages a day. The token is shown once,
 at mint time; the service keeps only its hash, so a lost token is revoked and
 re-minted, never recovered.
 
@@ -124,8 +125,10 @@ def when(epoch):
 
 
 def scope(grant):
-    """What a grant covers: its mail folders, and "+feeds" if it reads feeds."""
-    return (",".join(grant.get("folders") or []) or "-") + ("+feeds" if grant.get("feeds") else "")
+    """What a grant covers: its mail folders, plus "+feeds" and "+send"."""
+    return ((",".join(grant.get("folders") or []) or "-")
+            + ("+feeds" if grant.get("feeds") else "")
+            + ("+send" if grant.get("send") else ""))
 
 
 def describe(grant):
@@ -151,16 +154,25 @@ def parse_args(argv):
                       help="read_only (default); read_flag to also let the agent add "
                            "your custom flags; read_write to also let it mark mail read "
                            "or unread and move it between its folders; none for no "
-                           "mail at all (with --feeds)")
+                           "mail at all (with --feeds or --send-to)")
     mint.add_argument("--feeds", action="store_true",
                       help="also let the agent read your RSS feeds")
+    mint.add_argument("--send-from", metavar="ADDRESS",
+                      help="let the agent send plain-text mail from this address of yours")
+    mint.add_argument("--send-to", action="append", metavar="ADDRESS",
+                      help="an address the agent may write to; repeat for more (at most 10)")
+    mint.add_argument("--send-limit", type=int, default=20,
+                      help="messages the agent may send per UTC day (1-100, default 20)")
     mint.add_argument("--folder", action="append", dest="folders",
                       help="a folder the agent may see, as the apps show it (e.g. "
                            "Lists/News); repeat for more. Default: INBOX")
     sub.add_parser("list", help="list your grants, newest first")
     revoke = sub.add_parser("revoke", help="revoke a grant by its id")
     revoke.add_argument("grant_id")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.command == "mint" and bool(args.send_from) != bool(args.send_to):
+        parser.error("--send-from and --send-to go together")
+    return args
 
 
 def main(argv=None):
@@ -183,6 +195,9 @@ def main(argv=None):
             request["folders"] = args.folders
         if args.feeds:
             request["feeds"] = True
+        if args.send_from:
+            request["send"] = {"from": args.send_from, "to": args.send_to,
+                               "daily_limit": args.send_limit}
         status, body = http_json(f"{base}/new_agent_grant", "POST", request, headers)
         if status != 201:
             fail(f"mint failed ({status}): {body}")

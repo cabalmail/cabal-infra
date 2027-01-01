@@ -43,8 +43,11 @@ A fourth capability, `read_feeds`, is separate from the access level: it
 unlocks the feed tools (feed_tools.py), which read the owner's RSS feeds and
 change nothing. A grant may have it with no mail access at all, and is then
 offered no mail tool.
+A fifth, `send`, is separate too: it unlocks send_message (send_tool.py), which
+asks the agent_send Lambda to send one plain-text email under rules the owner
+put on the token. This Lambda cannot send, or change those rules.
 
-None of the tools deletes, expunges or sends. The three writes are the only
+None of the tools deletes or expunges. The three writes are the only
 code here that opens a folder read-write, and a grant without the capability
 is not even offered the tool.
 
@@ -64,6 +67,7 @@ import time
 from email.policy import default as default_policy
 from imapclient.exceptions import IMAPClientError # pylint: disable=import-error
 import feed_tools # pylint: disable=import-error
+import send_tool # pylint: disable=import-error
 from tool_support import ToolError, int_arg # pylint: disable=import-error
 from mail_text import ( # pylint: disable=import-error
     attachments,
@@ -89,7 +93,7 @@ from helper import ( # pylint: disable=import-error
 )
 
 SERVER_NAME = 'cabalmail'
-SERVER_VERSION = '1.3.0'
+SERVER_VERSION = '1.4.0'
 
 # Newest first. A client asking for one of these gets it back; anything else
 # gets the newest, and the client decides whether it can continue.
@@ -117,6 +121,8 @@ CAP_MOVE = 'move'
 # The one capability that is not a mail write: it unlocks the feed tools
 # (feed_tools.py), and no access level includes it.
 CAP_READ_FEEDS = 'read_feeds'
+# Unlocks send_message (send_tool.py); no access level includes it either.
+CAP_SEND = 'send'
 # What each access level grants, for a context that carries no capability
 # list (an authorizer older than this Lambda). Must match agent_grants.
 ACCESS_CAPABILITIES = {
@@ -446,7 +452,9 @@ class Grant:  # pylint: disable=too-few-public-methods
             self.capabilities = frozenset(c for c in listed.split(',') if c)
         else:
             self.capabilities = frozenset(ACCESS_CAPABILITIES.get(self.access, ()))
-        if not self.user or not (self.folders or self.can_read_feeds):
+        self.send_from = context.get('send_from') or ''
+        self.send_to = [a for a in (context.get('send_to') or '').split(',') if a]
+        if not self.user or not (self.folders or self.can_read_feeds or self.can_send):
             raise ValueError('authorizer context is missing the grant')
 
     def can(self, capability):
@@ -474,15 +482,22 @@ class Grant:  # pylint: disable=too-few-public-methods
         return self.can(CAP_READ_FEEDS)
 
     @property
+    def can_send(self):
+        '''True when the grant may ask agent_send to send mail.'''
+        return self.can(CAP_SEND) and bool(self.send_to)
+
+    @property
     def can_read_mail(self):
         '''True when the grant covers mail at all: one with no folders is for
-        feeds only, and is offered no mail tool.'''
+        feeds or sending only, and is offered no tool that reads mail.'''
         return bool(self.folders)
 
     def offers(self, tool_name):
         '''True when `tool_name` is one this grant may call.'''
         if tool_name in feed_tools.TOOL_NAMES:
             return self.can_read_feeds
+        if tool_name in send_tool.TOOL_NAMES:
+            return self.can_send
         if not self.can_read_mail:
             return False
         capability = _TOOL_CAPABILITY.get(tool_name)
@@ -491,7 +506,10 @@ class Grant:  # pylint: disable=too-few-public-methods
     def tools(self):
         '''The tools this grant is offered.'''
         offered = TOOLS + [tool for tool, _ in WRITE_TOOLS] + list(feed_tools.TOOLS)
-        return [tool for tool in offered if self.offers(tool['name'])]
+        offered = [tool for tool in offered if self.offers(tool['name'])]
+        if self.can_send:
+            offered.append(send_tool.describe(self.send_from, self.send_to))
+        return offered
 
     def instructions(self):
         '''The server instructions for this grant's capabilities.'''
@@ -500,6 +518,8 @@ class Grant:  # pylint: disable=too-few-public-methods
             parts.append(self.mail_instructions())
         if self.can_read_feeds:
             parts.append(feed_tools.INSTRUCTIONS)
+        if self.can_send:
+            parts.append(send_tool.INSTRUCTIONS)
         return ' '.join(parts)
 
     def mail_instructions(self):
@@ -648,6 +668,9 @@ def audit(grant, tool, arguments, outcome, duration_ms):
     if tool in feed_tools.TOOL_NAMES:
         del record['folder'], record['message_id']
         record.update(feed_tools.audit_fields(arguments))
+    if tool in send_tool.TOOL_NAMES:
+        del record['folder'], record['message_id']
+        record.update(send_tool.audit_fields(arguments))
     if tool == 'get_attachment':
         record['part'] = arguments.get('part')
     if tool in _TOOL_CAPABILITY:
@@ -995,6 +1018,7 @@ _TOOL_HANDLERS = {
     'mark_read': tool_mark_read,
     'move_messages': tool_move_messages,
     **feed_tools.HANDLERS,
+    **send_tool.HANDLERS,
 }
 
 

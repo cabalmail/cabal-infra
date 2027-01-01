@@ -8,8 +8,10 @@ laptop"), `expires_in_days` (1-365, default 90), `folders` (default
 ["INBOX"]), `access` ("read_only", the default; "read_flag", which also lets
 the agent add the user's own custom flags; or "read_write", which also lets
 it mark messages read or unread and move them between its folders; or
-"none", no mail at all, for a grant with `feeds` only), `feeds` (true lets the
-agent read the user's RSS feeds; default false).
+"none", no mail at all, for a grant with `feeds` or `send` only), `feeds` (true
+lets the agent read the user's RSS feeds; default false), `send` ({"from":
+address, "to": [addresses], "daily_limit": N} lets it send plain-text mail from
+that one address of the user's to those addresses only; default none).
 '''
 import time
 from agent_grants import ( # pylint: disable=import-error
@@ -22,6 +24,7 @@ from agent_grants import ( # pylint: disable=import-error
     json_object_body,
     new_token,
     public_view,
+    require_own_sender,
     response,
     token_hash,
     user_grants,
@@ -31,6 +34,7 @@ from agent_grants import ( # pylint: disable=import-error
     validate_folders,
     validate_label,
     validate_scope,
+    validate_send,
 )
 
 
@@ -45,7 +49,9 @@ def handler(event, _context):  # pylint: disable=too-many-locals
         days = validate_expiry_days(body.get('expires_in_days'))
         access = validate_access(body.get('access'))
         feeds = validate_feeds(body.get('feeds'))
-        validate_scope(access, feeds, body.get('folders'))
+        send = validate_send(body.get('send'))
+        validate_scope(access, feeds, body.get('folders'), send)
+        require_own_sender(user, send)
         folders = validate_folders(body.get('folders'))
     except ValueError as err:
         return response(400, {'status': f'Invalid input: {err}'})
@@ -73,6 +79,8 @@ def handler(event, _context):  # pylint: disable=too-many-locals
     if access != ACCESS_NONE:
         # Left off otherwise: there are none to cover.
         item['folders'] = set(folders)
+    if send is not None:
+        item['send'] = send
     # The condition can only fail on a 256-bit collision, but a put that
     # silently replaced another user's row would hand them this caller's
     # grant, so it costs nothing to refuse.
@@ -80,7 +88,8 @@ def handler(event, _context):  # pylint: disable=too-many-locals
         Item=item, ConditionExpression='attribute_not_exists(token_hash)')
     view = public_view(item, now)
     print(f'[new_agent_grant] user={user} grant_id={item["grant_id"]} '
-          f'access={access} feeds={feeds} folders={",".join(view["folders"])} '
+          f'access={access} feeds={feeds} send={send is not None} '
+          f'folders={",".join(view["folders"])} '
           f'expires_at={item["expires_at"]}')
     view['token'] = token
     view['mcp_url'] = mcp_url(event)

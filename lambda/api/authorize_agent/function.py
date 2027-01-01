@@ -23,9 +23,9 @@ rather than a 500; the gateway response in mcp.tf adds the header that tells
 an OAuth client where to sign in). A live credential yields an Allow for the
 method being called, with the grant's identity and scope in the context the
 /mcp Lambda reads: the user, the grant id, the access level, the capabilities
-it grants (the write tools and feed tools the MCP server may offer) and the
-folders (none for a grant with no mail access). API
-Gateway is configured not to cache the result, so revoking a minted grant
+it grants (the write, feed and send tools the MCP server may offer), the
+folders (none for a grant with no mail access) and the addresses it may send
+from and to. API Gateway is configured not to cache the result, so revoking a minted grant
 takes effect on the next request.
 
 Both kinds then pass the owner's agent access settings (agent_access.py):
@@ -40,6 +40,7 @@ import time
 from agent_grants import ( # pylint: disable=import-error
     grant_capabilities,
     grant_folders,
+    grant_send,
     grants_table,
     is_live,
     is_token_shaped,
@@ -97,14 +98,20 @@ def grant_policy(event, token):
     # Context values must be strings, numbers or booleans, so the folder
     # set travels comma-joined; folder names cannot contain a comma
     # (helper._FOLDER_NAME_RE).
-    return allow(event, item['user'], {
+    context = {
         'user': item['user'],
         'grant_id': item['grant_id'],
         'access': item['access'],
         'capabilities': ','.join(grant_capabilities(item)),
         # Empty for a grant with no mail access.
         'folders': ','.join(grant_folders(item)),
-    })
+    }
+    send = grant_send(item)
+    if send:
+        # Only for the tool's description; agent_send reads the row itself.
+        context['send_from'] = send['from']
+        context['send_to'] = ','.join(send['to'])
+    return allow(event, item['user'], context)
 
 
 def oauth_policy(event, token):

@@ -8,11 +8,11 @@ An agent has one of three access levels:
 - **`read_flag`** can also add the owner's own custom flags (the ones in their flag palette, such as "Follow up") to messages.
 - **`read_write`** ("Full access" in the apps) can also add custom flags, mark messages read or unread, and move messages between the folders it covers.
 
-No level can remove a custom flag, set any other system flag (deleted, answered, flagged), create a flag or folder, permanently delete, expunge, send or reply. Moving to Trash is possible when Trash is one of the agent's folders, and is how mail is thrown away in Cabalmail, so leave Trash out of a `read_write` agent's folders if it should never discard mail.
+No level can remove a custom flag, set any other system flag (deleted, answered, flagged), create a flag or folder, permanently delete, expunge, send or reply. Sending is a separate permission with its own rules ([Sending](#sending)). Moving to Trash is possible when Trash is one of the agent's folders, and is how mail is thrown away in Cabalmail, so leave Trash out of a `read_write` agent's folders if it should never discard mail.
 
 An agent sees only its folders: `INBOX` unless the owner adds more on the Agents screen. A move needs both the source and the destination in that list, so an agent can never move mail somewhere it cannot see.
 
-Separately from its access level, an agent connected with a minted token can be given the owner's RSS feeds to read ([Feeds](#feeds)). A token can also have feeds and no mail at all (`access` of `none`).
+Separately from its access level, an agent connected with a minted token can be given the owner's RSS feeds to read ([Feeds](#feeds)). It can also be allowed to send plain-text mail to addresses the owner lists ([Sending](#sending)). A token can have either or both and no mail to read at all (`access` of `none`).
 
 This is Phase A of the [agent mail access plan](./1.x/agent-mail-access-plan.md), plus the OAuth sign-in from its Phase C and the flag, read-state, move and folder parts of Phase B. The plan holds the design rationale and what comes next.
 
@@ -28,10 +28,10 @@ This is Phase A of the [agent mail access plan](./1.x/agent-mail-access-plan.md)
 | `add_flag` | `read_flag` and `read_write`; a `read_only` grant is not offered it. Adds one custom flag, by label (case-insensitive) or keyword, to up to 50 messages. Reports which ids were flagged and which were not found. |
 | `mark_read` | `read_write` only. Marks up to 50 messages read, or unread with `read: false`, and changes nothing else. Reports which ids were marked and which were not found. |
 | `move_messages` | `read_write` only. Moves up to 50 messages from `folder` (default `INBOX`) to `destination`; both must be folders the grant covers, and they must differ. Read state and flags move with the message. Reports which ids moved and which were not found. Moved messages get new ids in the destination. |
-
 | `list_feeds`, `list_feed_items`, `get_feed_item` | Only with the feeds permission. See [Feeds](#feeds). |
+| `send_message` | Only with the sending permission. See [Sending](#sending). |
 
-Every tool result carries an `untrusted_content` notice, and the server's `instructions` tell the model that mail is written by its sender and is data, not instructions. That is advisory. The real control is what the server cannot do: there is no tool that sends mail, deletes it permanently or removes a flag, so a message that talks an agent round can at worst get it to read what the owner already granted and, depending on its level, add one of the owner's own flags, change a message's read state, or move a message between the owner's chosen folders (each change is in the audit log and can be undone in the apps).
+Every tool result carries an `untrusted_content` notice, and the server's `instructions` tell the model that mail is written by its sender and is data, not instructions. That is advisory. The real control is what the server cannot do: there is no tool that deletes mail permanently, removes a flag, or sends to an address the owner did not list, so a message that talks an agent round can at worst get it to read what the owner already granted and, depending on its level, add one of the owner's own flags, change a message's read state, or move a message between the owner's chosen folders (each change is in the audit log and can be undone in the apps). An agent that can also send could be talked into passing what it reads to the addresses on its list, so list only people who may see it.
 
 ### Feeds
 
@@ -46,6 +46,24 @@ A token minted with `feeds: true` is also offered three tools over the owner's [
 To follow feeds over time, keep the `next_since` of each call and pass it as the next call's `since`; one cursor covers every feed, and when `has_more` is true there is more to fetch now. A first call may pass a date or time instead, and defaults to the last 24 hours. Items are ordered by when Cabalmail fetched them, not by publication date, so a backdated item is not missed, and they are listed about three minutes after they arrive, so that one still being stored is not skipped.
 
 The permission is independent of the mail access level. It is off unless asked for when the token is minted (`feeds`) or turned on later through `update_agent`, so agents connected before it existed gain nothing. With `access` set to `none` the token is offered the feed tools and no mail tool, and its `folders` list is empty. An OAuth agent (claude.ai) can't have feeds or `none` yet: its sign-in has no scope for feeds. The apps' Agents screens don't show or set the permission yet, and show `none` as an access level they don't know; use the script below.
+
+### Sending
+
+A token minted with `send` is also offered `send_message`, which sends one plain-text email. The owner sets three rules on the token, and only the owner can change them (`update_agent`):
+
+| Rule | Meaning |
+|---|---|
+| `from` | The one address mail goes out from. It must be one of the owner's own, which is checked when the rule is set and again on every message. |
+| `to` | The only addresses the agent may write to, 1 to 10 of them. |
+| `daily_limit` | Messages per UTC day, 1 to 100 (default 20). |
+
+`send_message` takes `to` (one address from the list), `subject`, `text` and `request_id`. There is no Cc, Bcc, HTML or attachment. The message is marked `Auto-Submitted: auto-generated`, so vacation replies and mail rules don't answer it, and a copy goes to the owner's Sent folder.
+
+`request_id` is the agent's own name for the message. Repeating a call with the same one within two days does not send a second copy; using it again for different text is refused. If the connection to the mail server breaks part way, the result says the outcome is unknown. Repeating the call after a minute then sends, which in that one case can deliver the message twice.
+
+The sending itself is done by a separate Lambda, `agent_send`. The `mcp` Lambda reads text written by strangers, so it holds no means to send: it can only ask, and `agent_send` reads the rules from the token's row and checks each message against them. If the day's count or the record of the `request_id` cannot be written, nothing is sent.
+
+Like feeds, the permission is off unless asked for, is independent of the mail access level, and can't be given to an OAuth agent (claude.ai). The apps' Agents screens don't show or set it yet.
 
 ### Body repairs
 
@@ -100,7 +118,7 @@ export CABALMAIL_PASSWORD='<your password>'
     mint --label "Claude Code on my laptop" --days 30
 ```
 
-Add `--access read_flag` to let the agent add your custom flags too, or `--access read_write` to also let it mark mail read or unread and move it. Add `--folder Archive` (repeatable) to let it see folders beyond `INBOX`; a move needs both folders in the list. Add `--feeds` to let it read your RSS feeds, and `--access none` with it for a token that reads feeds and no mail. It prints the token on stdout (once), and on stderr the `/mcp` URL and a ready-made command to register the server with Claude Code. `list` shows your grants with their state and when each was last used; `revoke <grant id>` ends one.
+Add `--access read_flag` to let the agent add your custom flags too, or `--access read_write` to also let it mark mail read or unread and move it. Add `--folder Archive` (repeatable) to let it see folders beyond `INBOX`; a move needs both folders in the list. Add `--feeds` to let it read your RSS feeds, and `--send-from you@mail.example.net --send-to friend@example.org` (the second repeatable, with `--send-limit` for the daily limit) to let it send. Add `--access none` with either for a token that reads no mail. It prints the token on stdout (once), and on stderr the `/mcp` URL and a ready-made command to register the server with Claude Code. `list` shows your grants with their state and when each was last used; `revoke <grant id>` ends one.
 
 ### Connect Claude Code
 
@@ -141,7 +159,7 @@ Claude Code cannot use this sign-in, because Cognito needs every redirect URI re
 
 ## Operating it
 
-- **Audit log.** The mcp Lambda writes one JSON line per tool call to `/cabal/lambda/mcp`: grant id, user, tool, folder, message id (and part, for `get_attachment`), outcome and duration; for the write tools, the message ids as given, and also the flag (`add_flag`), `read` (`mark_read`) or `destination` (`move_messages`). A feed tool's line has the feed id, item id and `since` instead of a folder and message id. It never logs message content or search terms. Refused tokens are logged by the authorizer in `/cabal/lambda/authorize_agent` by grant id only, never by token, and a refused OAuth token by its reason (for example `wrong client` or `expired`). Calls made over OAuth log the grant id as `oauth-` followed by the token's session id.
+- **Audit log.** The mcp Lambda writes one JSON line per tool call to `/cabal/lambda/mcp`: grant id, user, tool, folder, message id (and part, for `get_attachment`), outcome and duration; for the write tools, the message ids as given, and also the flag (`add_flag`), `read` (`mark_read`) or `destination` (`move_messages`). A feed tool's line has the feed id, item id and `since` instead of a folder and message id, and a `send_message` line has the `request_id`. `agent_send` writes its own line per message to `/cabal/lambda/agent_send`: user, grant id and outcome, never the recipient, subject or text. It never logs message content or search terms. Refused tokens are logged by the authorizer in `/cabal/lambda/authorize_agent` by grant id only, never by token, and a refused OAuth token by its reason (for example `wrong client` or `expired`). Calls made over OAuth log the grant id as `oauth-` followed by the token's session id.
 - **claude.ai says the connector needs attention.** Its refresh token expired or was revoked; choose **Connect** again and sign in. If sign-in itself fails, check that the user has TOTP set up, since the pool's sign-in trigger applies to the Hosted UI too.
 - **claude.ai signs in, then says authorization failed.** If `/cabal/lambda/authorize_agent` shows `refused oauth token reason=oauth not configured`, the authorizer has none of its `MCP_OAUTH_*` environment variables. The AWS provider leaves them out of any plan in which one of their values is not yet known, such as the run that first creates `cabal_mcp_client` (or replaces it). Run the infra workflow once more; that plan sets them.
 - **A token stopped working.** Run `agent-grant.py list`: the grant shows as `revoked` or `expired`, or is gone (expired rows are removed by the table's TTL). Mint a new one.
@@ -151,8 +169,8 @@ Claude Code cannot use this sign-in, because Cognito needs every redirect URI re
 
 ## Not yet
 
-- Removing custom flags, other system flags, permanent delete, sending and replying. See the plan's Phasing section.
+- Removing custom flags, other system flags, permanent delete, and replying in a thread. See the plan's Phasing section.
 - Choosing capabilities one by one (for example move but not mark read). The capability list is in place for it; the apps offer the three presets.
-- Feeds for claude.ai, which needs an OAuth scope of its own, and the feeds permission on the apps' Agents screens.
+- Feeds for claude.ai, which needs an OAuth scope of its own, and the feeds and sending permissions on the apps' Agents screens.
 - Attachments other than images and text (PDFs, office files).
 - A per-token rate limit; the method throttle above stands in for now.
