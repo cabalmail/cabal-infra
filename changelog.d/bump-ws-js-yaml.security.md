@@ -1,0 +1,1 @@
+- **Patched `ws` and `js-yaml` in the admin app and extensions lockfiles.** Bumps `ws` to 8.23.4 and `js-yaml` to 4.3.3 (transitive dev dependencies) to resolve Dependabot alerts.
