@@ -12,6 +12,8 @@ No level can remove a custom flag, set any other system flag (deleted, answered,
 
 An agent sees only its folders: `INBOX` unless the owner adds more on the Agents screen. A move needs both the source and the destination in that list, so an agent can never move mail somewhere it cannot see.
 
+Separately from its access level, an agent connected with a minted token can be given the owner's RSS feeds to read ([Feeds](#feeds)). A token can also have feeds and no mail at all (`access` of `none`).
+
 This is Phase A of the [agent mail access plan](./1.x/agent-mail-access-plan.md), plus the OAuth sign-in from its Phase C and the flag, read-state, move and folder parts of Phase B. The plan holds the design rationale and what comes next.
 
 ## What an agent can do
@@ -27,7 +29,23 @@ This is Phase A of the [agent mail access plan](./1.x/agent-mail-access-plan.md)
 | `mark_read` | `read_write` only. Marks up to 50 messages read, or unread with `read: false`, and changes nothing else. Reports which ids were marked and which were not found. |
 | `move_messages` | `read_write` only. Moves up to 50 messages from `folder` (default `INBOX`) to `destination`; both must be folders the grant covers, and they must differ. Read state and flags move with the message. Reports which ids moved and which were not found. Moved messages get new ids in the destination. |
 
+| `list_feeds`, `list_feed_items`, `get_feed_item` | Only with the feeds permission. See [Feeds](#feeds). |
+
 Every tool result carries an `untrusted_content` notice, and the server's `instructions` tell the model that mail is written by its sender and is data, not instructions. That is advisory. The real control is what the server cannot do: there is no tool that sends mail, deletes it permanently or removes a flag, so a message that talks an agent round can at worst get it to read what the owner already granted and, depending on its level, add one of the owner's own flags, change a message's read state, or move a message between the owner's chosen folders (each change is in the audit log and can be undone in the apps).
+
+### Feeds
+
+A token minted with `feeds: true` is also offered three tools over the owner's [RSS and Atom feeds](./rss.md). They only read: nothing is marked read, and no feed is added or changed.
+
+| Tool | What it returns |
+|---|---|
+| `list_feeds` | The feeds the owner follows: id, title, address, feed folder, when each was last fetched, and whether fetching it is failing or has stopped. |
+| `list_feed_items` | Items that arrived after `since`, in order of arrival, oldest first: id, feed, title, author, link, dates and an excerpt of up to 500 characters. Optional `feed_id` and `folder` (a feed folder, with those inside it) narrow it; `limit` is at most 50. |
+| `get_feed_item` | One item's text (HTML is converted, capped at `max_chars`, default 20,000). `text_source` is `content` when the feed carried the full item, `summary` when it carried only a summary, and `none` when it carried only a title and link. The linked page is not fetched. |
+
+To follow feeds over time, keep the `next_since` of each call and pass it as the next call's `since`; one cursor covers every feed, and when `has_more` is true there is more to fetch now. A first call may pass a date or time instead, and defaults to the last 24 hours. Items are ordered by when Cabalmail fetched them, not by publication date, so a backdated item is not missed, and they are listed about three minutes after they arrive, so that one still being stored is not skipped.
+
+The permission is independent of the mail access level. It is off unless asked for when the token is minted (`feeds`) or turned on later through `update_agent`, so agents connected before it existed gain nothing. With `access` set to `none` the token is offered the feed tools and no mail tool, and its `folders` list is empty. An OAuth agent (claude.ai) can't have feeds or `none` yet: its sign-in has no scope for feeds. The apps' Agents screens don't show or set the permission yet, and show `none` as an access level they don't know; use the script below.
 
 ### Body repairs
 
@@ -52,7 +70,7 @@ Requests from claude.ai carry a Cognito access token instead of a `cbl_agt_` tok
 - **Grants** are per Cognito user, at most 10 live at a time, and expire after 1 to 365 days (default 90). They cover `INBOX` unless minted or edited with more folders (at most 50), and are `read_only` (the default), `read_flag` or `read_write`.
 - **Revocation is immediate.** The authorizer's result cache is off (TTL 0), so a revoked or expired grant is refused on the next request.
 - **Reads change nothing.** Every read selects its folder with `EXAMINE` and fetches bodies with `BODY.PEEK[]`. Each write runs on its own read-write selection and sends one kind of command: `add_flag` a `UID STORE +FLAGS` of a palette slot, `mark_read` a `UID STORE` of `\Seen` (added or removed), and `move_messages` a `UID MOVE`.
-- **Capabilities.** The authorizer turns the access level into a list of capabilities (`flag`; or `flag`, `mark_read` and `move`) and passes it to the Lambda with the folders. A write tool is offered only to a grant whose list has its capability, and the handler checks it again before it opens IMAP. Access levels are stored as named presets of that list, so finer-grained permissions later can store a list per agent without changing existing rows. The Lambda's IAM role has no S3, Route 53, SNS, SQS or Cognito access, and of DynamoDB only `GetItem` on `cabal-user-preferences`, for the palette. Folder scope is checked in the Lambda as well as at mint time.
+- **Capabilities.** The authorizer turns the access level into a list of capabilities (`flag`; or `flag`, `mark_read` and `move`) and passes it to the Lambda with the folders. A write tool is offered only to a grant whose list has its capability, and the handler checks it again before it opens IMAP. Access levels are stored as named presets of that list, so finer-grained permissions later can store a list per agent without changing existing rows. The feeds permission travels the same way, as the capability `read_feeds`, but is stored on the token (`feeds`) rather than being part of a level. The Lambda's IAM role has no access to the message cache, Route 53, SNS, SQS or Cognito access, and can write to no table. It can read `cabal-user-preferences`, for the palette, and the feed tables and stored item bodies, for the feed tools. Folder scope is checked in the Lambda as well as at mint time.
 - **Transport** is stateless streamable HTTP: every JSON-RPC message is one POST with one JSON response, no session id and no server-sent stream (a GET gets 405). Supported protocol versions are 2025-11-25, 2025-06-18 and 2025-03-26.
 - **Limits.** `mcp/POST` is throttled to 5 requests a second with a burst of 10, below the stage-wide default, because each call opens an IMAP session.
 
@@ -82,7 +100,7 @@ export CABALMAIL_PASSWORD='<your password>'
     mint --label "Claude Code on my laptop" --days 30
 ```
 
-Add `--access read_flag` to let the agent add your custom flags too, or `--access read_write` to also let it mark mail read or unread and move it. Add `--folder Archive` (repeatable) to let it see folders beyond `INBOX`; a move needs both folders in the list. It prints the token on stdout (once), and on stderr the `/mcp` URL and a ready-made command to register the server with Claude Code. `list` shows your grants with their state and when each was last used; `revoke <grant id>` ends one.
+Add `--access read_flag` to let the agent add your custom flags too, or `--access read_write` to also let it mark mail read or unread and move it. Add `--folder Archive` (repeatable) to let it see folders beyond `INBOX`; a move needs both folders in the list. Add `--feeds` to let it read your RSS feeds, and `--access none` with it for a token that reads feeds and no mail. It prints the token on stdout (once), and on stderr the `/mcp` URL and a ready-made command to register the server with Claude Code. `list` shows your grants with their state and when each was last used; `revoke <grant id>` ends one.
 
 ### Connect Claude Code
 
@@ -123,7 +141,7 @@ Claude Code cannot use this sign-in, because Cognito needs every redirect URI re
 
 ## Operating it
 
-- **Audit log.** The mcp Lambda writes one JSON line per tool call to `/cabal/lambda/mcp`: grant id, user, tool, folder, message id (and part, for `get_attachment`), outcome and duration; for the write tools, the message ids as given, and also the flag (`add_flag`), `read` (`mark_read`) or `destination` (`move_messages`). It never logs message content or search terms. Refused tokens are logged by the authorizer in `/cabal/lambda/authorize_agent` by grant id only, never by token, and a refused OAuth token by its reason (for example `wrong client` or `expired`). Calls made over OAuth log the grant id as `oauth-` followed by the token's session id.
+- **Audit log.** The mcp Lambda writes one JSON line per tool call to `/cabal/lambda/mcp`: grant id, user, tool, folder, message id (and part, for `get_attachment`), outcome and duration; for the write tools, the message ids as given, and also the flag (`add_flag`), `read` (`mark_read`) or `destination` (`move_messages`). A feed tool's line has the feed id, item id and `since` instead of a folder and message id. It never logs message content or search terms. Refused tokens are logged by the authorizer in `/cabal/lambda/authorize_agent` by grant id only, never by token, and a refused OAuth token by its reason (for example `wrong client` or `expired`). Calls made over OAuth log the grant id as `oauth-` followed by the token's session id.
 - **claude.ai says the connector needs attention.** Its refresh token expired or was revoked; choose **Connect** again and sign in. If sign-in itself fails, check that the user has TOTP set up, since the pool's sign-in trigger applies to the Hosted UI too.
 - **claude.ai signs in, then says authorization failed.** If `/cabal/lambda/authorize_agent` shows `refused oauth token reason=oauth not configured`, the authorizer has none of its `MCP_OAUTH_*` environment variables. The AWS provider leaves them out of any plan in which one of their values is not yet known, such as the run that first creates `cabal_mcp_client` (or replaces it). Run the infra workflow once more; that plan sets them.
 - **A token stopped working.** Run `agent-grant.py list`: the grant shows as `revoked` or `expired`, or is gone (expired rows are removed by the table's TTL). Mint a new one.
@@ -135,5 +153,6 @@ Claude Code cannot use this sign-in, because Cognito needs every redirect URI re
 
 - Removing custom flags, other system flags, permanent delete, sending and replying. See the plan's Phasing section.
 - Choosing capabilities one by one (for example move but not mark read). The capability list is in place for it; the apps offer the three presets.
+- Feeds for claude.ai, which needs an OAuth scope of its own, and the feeds permission on the apps' Agents screens.
 - Attachments other than images and text (PDFs, office files).
 - A per-token rate limit; the method throttle above stands in for now.

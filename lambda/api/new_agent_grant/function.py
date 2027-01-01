@@ -7,10 +7,13 @@ Body (all optional): `label` (required in practice, e.g. "Claude on my
 laptop"), `expires_in_days` (1-365, default 90), `folders` (default
 ["INBOX"]), `access` ("read_only", the default; "read_flag", which also lets
 the agent add the user's own custom flags; or "read_write", which also lets
-it mark messages read or unread and move them between its folders).
+it mark messages read or unread and move them between its folders; or
+"none", no mail at all, for a grant with `feeds` only), `feeds` (true lets the
+agent read the user's RSS feeds; default false).
 '''
 import time
 from agent_grants import ( # pylint: disable=import-error
+    ACCESS_NONE,
     MAX_ACTIVE_GRANTS,
     caller,
     grant_id_for,
@@ -24,12 +27,14 @@ from agent_grants import ( # pylint: disable=import-error
     user_grants,
     validate_access,
     validate_expiry_days,
+    validate_feeds,
     validate_folders,
     validate_label,
+    validate_scope,
 )
 
 
-def handler(event, _context):
+def handler(event, _context):  # pylint: disable=too-many-locals
     '''Mints a grant for the caller and returns its token once.'''
     user = caller(event)
     body, error = json_object_body(event)
@@ -38,8 +43,10 @@ def handler(event, _context):
     try:
         label = validate_label(body.get('label'))
         days = validate_expiry_days(body.get('expires_in_days'))
-        folders = validate_folders(body.get('folders'))
         access = validate_access(body.get('access'))
+        feeds = validate_feeds(body.get('feeds'))
+        validate_scope(access, feeds, body.get('folders'))
+        folders = validate_folders(body.get('folders'))
     except ValueError as err:
         return response(400, {'status': f'Invalid input: {err}'})
 
@@ -58,19 +65,23 @@ def handler(event, _context):
         'grant_id': grant_id_for(hashed),
         'user': user,
         'label': label,
-        'folders': set(folders),
         'access': access,
+        'feeds': feeds,
         'created_at': now,
         'expires_at': now + days * 86400,
     }
+    if access != ACCESS_NONE:
+        # Left off otherwise: there are none to cover.
+        item['folders'] = set(folders)
     # The condition can only fail on a 256-bit collision, but a put that
     # silently replaced another user's row would hand them this caller's
     # grant, so it costs nothing to refuse.
     grants_table().put_item(
         Item=item, ConditionExpression='attribute_not_exists(token_hash)')
-    print(f'[new_agent_grant] user={user} grant_id={item["grant_id"]} '
-          f'access={access} folders={",".join(folders)} expires_at={item["expires_at"]}')
     view = public_view(item, now)
+    print(f'[new_agent_grant] user={user} grant_id={item["grant_id"]} '
+          f'access={access} feeds={feeds} folders={",".join(view["folders"])} '
+          f'expires_at={item["expires_at"]}')
     view['token'] = token
     view['mcp_url'] = mcp_url(event)
     return response(201, view)

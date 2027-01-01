@@ -38,7 +38,11 @@ ACCESS_READ_FLAG = 'read_flag'
 # Read, flag, mark messages read or unread, and move them between the
 # grant's folders. The rest of Phase B.
 ACCESS_READ_WRITE = 'read_write'
-MINTABLE_ACCESS = (ACCESS_READ_ONLY, ACCESS_READ_FLAG, ACCESS_READ_WRITE)
+MAIL_ACCESS = (ACCESS_READ_ONLY, ACCESS_READ_FLAG, ACCESS_READ_WRITE)
+# No mail at all, for a grant that has only some other permission (feeds).
+# Minted tokens only: an OAuth sign-in's scopes are for mail.
+ACCESS_NONE = 'none'
+MINTABLE_ACCESS = MAIL_ACCESS + (ACCESS_NONE,)
 
 # What an agent may change, one name per kind of write. The MCP server gates
 # each write tool on one of these, never on the access level itself, so a
@@ -47,8 +51,12 @@ MINTABLE_ACCESS = (ACCESS_READ_ONLY, ACCESS_READ_FLAG, ACCESS_READ_WRITE)
 CAP_FLAG = 'flag'
 CAP_MARK_READ = 'mark_read'
 CAP_MOVE = 'move'
+# Reading the owner's RSS feeds. Not a level's: a grant stores it on its own
+# (`feeds`), beside whatever mail access it has.
+CAP_READ_FEEDS = 'read_feeds'
 # Each access level is a named preset of capabilities, widest last.
 ACCESS_CAPABILITIES = {
+    ACCESS_NONE: (),
     ACCESS_READ_ONLY: (),
     ACCESS_READ_FLAG: (CAP_FLAG,),
     ACCESS_READ_WRITE: (CAP_FLAG, CAP_MARK_READ, CAP_MOVE),
@@ -137,8 +145,8 @@ def validate_expiry_days(value):
 
 
 def validate_access(value):
-    '''The grant's access level: read_only (the default), read_flag or
-    read_write.'''
+    '''The grant's mail access level: read_only (the default), read_flag,
+    read_write or none.'''
     if value is None:
         return ACCESS_READ_ONLY
     if value not in MINTABLE_ACCESS:
@@ -149,6 +157,40 @@ def validate_access(value):
 def capabilities_for(access):
     '''The capabilities an access level grants; none for an unknown one.'''
     return tuple(ACCESS_CAPABILITIES.get(access, ()))
+
+
+def validate_feeds(value):
+    '''Whether the grant may read feeds: a JSON boolean, false unless given.'''
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ValueError('feeds must be true or false')
+    return value
+
+
+def validate_scope(access, feeds, folders=None):
+    '''Refuses a combination that means nothing: a grant that reaches neither
+    mail nor feeds, or folders on one that has no mail access.'''
+    if access != ACCESS_NONE:
+        return
+    if not feeds:
+        raise ValueError('access "none" needs feeds to be true')
+    if folders is not None:
+        raise ValueError('folders do not apply when access is "none"')
+
+
+def grant_capabilities(item):
+    '''The capabilities a grant row carries: its access level's, plus feeds.'''
+    feeds = (CAP_READ_FEEDS,) if item.get('feeds') is True else ()
+    return capabilities_for(item.get('access')) + feeds
+
+
+def grant_folders(item):
+    '''The mail folders a grant row covers: none without mail access, else
+    the row's, else INBOX.'''
+    if item.get('access') == ACCESS_NONE:
+        return []
+    return sorted(item.get('folders') or DEFAULT_FOLDERS)
 
 
 def validate_folder(value):
@@ -199,8 +241,9 @@ def public_view(item, now=None):
     return {
         'grant_id': item.get('grant_id'),
         'label': item.get('label'),
-        'folders': sorted(item.get('folders') or []),
+        'folders': grant_folders(item),
         'access': item.get('access'),
+        'feeds': item.get('feeds') is True,
         'created_at': _int_or_none(item.get('created_at')),
         'expires_at': _int_or_none(item.get('expires_at')),
         'last_used_at': _int_or_none(item.get('last_used_at')),

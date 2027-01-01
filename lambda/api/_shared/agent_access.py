@@ -42,7 +42,7 @@ from agent_grants import (  # pylint: disable=import-error
     ACCESS_READ_ONLY,
     ACCESS_READ_WRITE,
     DEFAULT_FOLDERS,
-    MINTABLE_ACCESS,
+    MAIL_ACCESS,
     capabilities_for,
 )
 
@@ -70,7 +70,7 @@ DEFAULT_OAUTH_LABEL = 'claude.ai'
 # allow more (mail.write) still gets no more until the owner raises the
 # level, so connecting never grants moving or marking read on its own.
 DEFAULT_OAUTH_ACCESS = ACCESS_READ_FLAG
-SETTABLE_ACCESS = MINTABLE_ACCESS
+SETTABLE_ACCESS = MAIL_ACCESS
 # Narrowest first: an OAuth token gets the lower of its scopes' level and its
 # row's.
 _ACCESS_RANK = {ACCESS_READ_ONLY: 0, ACCESS_READ_FLAG: 1, ACCESS_READ_WRITE: 2}
@@ -118,7 +118,7 @@ def parse_agent_id(value):
 
 
 def validate_settable_access(value):
-    '''An access level the owner may set on an existing agent.'''
+    '''An access level the owner may set on an OAuth agent.'''
     if value not in SETTABLE_ACCESS:
         raise ValueError(f'access must be one of: {", ".join(SETTABLE_ACCESS)}')
     return value
@@ -199,6 +199,8 @@ def oauth_public_view(row):
         'folders': oauth_folders(row),
         'access': row.get('access') or DEFAULT_OAUTH_ACCESS,
         'max_access': row.get('scope_access'),
+        # No OAuth scope covers feeds yet; only a minted token can have them.
+        'feeds': False,
         'created_at': _int_or_none(row.get('created_at')),
         'connected_at': _int_or_none(row.get('connected_at')),
         'expires_at': None,
