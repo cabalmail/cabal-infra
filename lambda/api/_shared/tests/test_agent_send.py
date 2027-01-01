@@ -284,6 +284,13 @@ class AgentSendTests(unittest.TestCase):
         self.refused('already used', text='Something else')
         self.refused('already used', to=OTHER)
 
+    def test_it_can_answer_in_a_thread(self):
+        self.send(in_reply_to='<q1@example.org>')
+        self.assertEqual(self.sent[0][0]['In-Reply-To'], '<q1@example.org>')
+        self.assertEqual(self.sent[0][0]['References'], '<q1@example.org>')
+        for bad in ('q1@example.org', '<a>\nBcc: x@example.com', '<a b>', '', 5):
+            self.refused('in_reply_to', in_reply_to=bad, request_id='r2')
+
     def test_daily_limit(self):
         for number in range(3):
             self.assertTrue(self.send(request_id=f'r{number}')['ok'])
@@ -498,7 +505,8 @@ class ToolTests(unittest.TestCase):
                          {'sent': True, 'already_sent': False, 'remaining_today': 2})
         (name, request), = self.invoked
         self.assertEqual(name, 'agent_send')
-        self.assertEqual(request, dict(self.ARGUMENTS, user='alice', grant_id=GRANT_ID))
+        self.assertEqual(request, dict(self.ARGUMENTS, user='alice', grant_id=GRANT_ID,
+                                       in_reply_to=None))
 
     def test_refusals_and_failures_are_tool_errors(self):
         self.answer = {'ok': False, 'error': 'No more today.'}

@@ -220,6 +220,17 @@ resource "aws_iam_role_policy" "mcp" {
         Resource = "arn:aws:dynamodb:${var.region}:${data.aws_caller_identity.current.account_id}:table/cabal-user-preferences"
       },
       {
+        # Who sent a message (_shared/sent_record.py), read-only, and only
+        # those rows: the table also holds rate limits and send claims.
+        Effect   = "Allow"
+        Action   = ["dynamodb:GetItem"]
+        Resource = "arn:aws:dynamodb:${var.region}:${data.aws_caller_identity.current.account_id}:table/cabal-rate-limits"
+        Condition = {
+          "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = ["sentby#*"] }
+          Null                      = { "dynamodb:LeadingKeys" = "false" }
+        }
+      },
+      {
         # The feed tools (mcp/feed_tools.py), read-only: which feeds the user
         # follows, and the folders they are filed in. The per-item read state
         # (cabal-rss-user-item-state) is left out because no tool reads it.

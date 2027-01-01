@@ -337,7 +337,7 @@ class SettingsEndpointTests(_AccessCase):
         self.assertEqual(oauth_view, {
             'agent_id': OAUTH_AGENT, 'kind': 'oauth', 'label': 'claude.ai',
             'folders': ['INBOX'], 'access': 'read_flag', 'max_access': 'read_flag',
-            'feeds': False, 'send': None, 'created_at': NOW,
+            'feeds': False, 'send': None, 'verified': None, 'created_at': NOW,
             'connected_at': NOW - 60, 'expires_at': None,
             'last_used_at': NOW, 'revoked': False, 'live': True})
         self.assertIsNone(token_view['max_access'])

@@ -36,11 +36,13 @@ token, the agent's own record, which the authorizer creates on first use,
 which can cut off sign-ins made before the owner removed the agent, and
 which can lower the agent to read-only.
 '''
+import json
 import time
 from agent_grants import ( # pylint: disable=import-error
     grant_capabilities,
     grant_folders,
     grant_send,
+    grant_verified,
     grants_table,
     is_live,
     is_token_shaped,
@@ -111,6 +113,10 @@ def grant_policy(event, token):
         # Only for the tool's description; agent_send reads the row itself.
         context['send_from'] = send['from']
         context['send_to'] = ','.join(send['to'])
+    verified = grant_verified(item)
+    if verified:
+        # Context values must be strings, and this one is a map of lists.
+        context['verified'] = json.dumps(verified)
     return allow(event, item['user'], context)
 
 

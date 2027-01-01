@@ -13,7 +13,9 @@ add your own custom flags, or ``--access read_write``, which also lets it mark
 messages read or unread and move them between its folders (it never deletes). ``--feeds`` also lets the agent read your RSS feeds; with ``--access
 none`` it can read feeds and no mail at all. ``--send-from`` and ``--send-to``
 let it send plain-text mail from that one address of yours to those addresses
-only, at most ``--send-limit`` messages a day. The token is shown once,
+only, at most ``--send-limit`` messages a day. ``--verified-at``,
+``--verified-user`` and ``--verified-from`` let it read the messages those
+Cabalmail users really sent to that address of yours, and no other mail. The token is shown once,
 at mint time; the service keeps only its hash, so a lost token is revoked and
 re-minted, never recovered.
 
@@ -125,10 +127,11 @@ def when(epoch):
 
 
 def scope(grant):
-    """What a grant covers: its mail folders, plus "+feeds" and "+send"."""
+    """What a grant covers: its mail folders, plus "+feeds", "+send" and "+verified"."""
     return ((",".join(grant.get("folders") or []) or "-")
             + ("+feeds" if grant.get("feeds") else "")
-            + ("+send" if grant.get("send") else ""))
+            + ("+send" if grant.get("send") else "")
+            + ("+verified" if grant.get("verified") else ""))
 
 
 def describe(grant):
@@ -154,7 +157,7 @@ def parse_args(argv):
                       help="read_only (default); read_flag to also let the agent add "
                            "your custom flags; read_write to also let it mark mail read "
                            "or unread and move it between its folders; none for no "
-                           "mail at all (with --feeds or --send-to)")
+                           "mail at all (with --feeds, --send-to or --verified-at)")
     mint.add_argument("--feeds", action="store_true",
                       help="also let the agent read your RSS feeds")
     mint.add_argument("--send-from", metavar="ADDRESS",
@@ -163,6 +166,13 @@ def parse_args(argv):
                       help="an address the agent may write to; repeat for more (at most 10)")
     mint.add_argument("--send-limit", type=int, default=20,
                       help="messages the agent may send per UTC day (1-100, default 20)")
+    mint.add_argument("--verified-at", metavar="ADDRESS",
+                      help="let the agent read verified messages sent to this address of "
+                           "yours (needs --access none)")
+    mint.add_argument("--verified-user", action="append", metavar="USERNAME",
+                      help="a Cabalmail user whose messages count; repeat for more")
+    mint.add_argument("--verified-from", action="append", metavar="ADDRESS",
+                      help="an address those users write from; repeat for more")
     mint.add_argument("--folder", action="append", dest="folders",
                       help="a folder the agent may see, as the apps show it (e.g. "
                            "Lists/News); repeat for more. Default: INBOX")
@@ -172,6 +182,10 @@ def parse_args(argv):
     args = parser.parse_args(argv)
     if args.command == "mint" and bool(args.send_from) != bool(args.send_to):
         parser.error("--send-from and --send-to go together")
+    if args.command == "mint":
+        verified = [args.verified_at, args.verified_user, args.verified_from]
+        if any(verified) and not all(verified):
+            parser.error("--verified-at, --verified-user and --verified-from go together")
     return args
 
 
@@ -198,6 +212,9 @@ def main(argv=None):
         if args.send_from:
             request["send"] = {"from": args.send_from, "to": args.send_to,
                                "daily_limit": args.send_limit}
+        if args.verified_at:
+            request["verified"] = {"at": args.verified_at, "users": args.verified_user,
+                                   "addresses": args.verified_from}
         status, body = http_json(f"{base}/new_agent_grant", "POST", request, headers)
         if status != 201:
             fail(f"mint failed ({status}): {body}")

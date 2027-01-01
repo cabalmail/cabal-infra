@@ -159,7 +159,8 @@ class _FakeDedupeTable:
     def _condition_holds(self, key, expression, names, values):
         '''Evaluates the `A OR B` condition shapes this handler writes,
         resolving `#name` placeholders the way DynamoDB does.'''
-        expression = expression or 'attribute_not_exists(pk)'
+        if expression is None:
+            return True  # an unconditional put, like the sent record's
         for placeholder, attribute in (names or {}).items():
             expression = expression.replace(placeholder, attribute)
         for term in expression.split(' OR '):
@@ -329,6 +330,18 @@ class SendClaimLifecycleTest(unittest.TestCase):
         self.assertEqual(response['statusCode'], 200)
         self.assertEqual(len(self.smtp.sent), 1)
         self._assert_claimed(True)
+
+    def test_the_sender_is_on_record_before_the_message_goes(self):
+        recorded = []
+
+        def dial(_host):
+            recorded.extend(pk for pk in self.dedupe.claims if pk.startswith('sentby#'))
+            return self.smtp
+
+        send.smtp_session = types.SimpleNamespace(dial_smtp=dial)
+        response = send.handler(_event(_body()), None)
+        self.assertEqual(response['statusCode'], 200)
+        self.assertEqual(len(recorded), 1)
 
     def test_retry_of_a_delivered_message_does_not_deliver_twice(self):
         send.handler(_event(_body()), None)

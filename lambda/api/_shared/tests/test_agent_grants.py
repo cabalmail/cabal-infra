@@ -334,6 +334,14 @@ class AuthorizerTests(_GrantCase):
         self.assertEqual(context['send_from'], 'agent@mail.example.net')
         self.assertEqual(context['send_to'], 'a@example.org,b@example.org')
         self.assertEqual(context['folders'], '')
+        self.assertNotIn('verified', context)
+        row['access'] = 'none'
+        row['verified'] = {'at': 'agent@mail.example.net', 'users': ['bob'],
+                           'addresses': ['bob@mail.example.net']}
+        context = authorize_agent.handler(
+            _authorizer_event('Bearer ' + minted['token']), None)['context']
+        self.assertEqual(context['capabilities'], 'read_feeds,send,read_verified')
+        self.assertEqual(json.loads(context['verified']), row['verified'])
 
     def test_live_grant_is_allowed_with_its_scope(self):
         _, body = self.mint()

@@ -12,7 +12,7 @@ No level can remove a custom flag, set any other system flag (deleted, answered,
 
 An agent sees only its folders: `INBOX` unless the owner adds more on the Agents screen. A move needs both the source and the destination in that list, so an agent can never move mail somewhere it cannot see.
 
-Separately from its access level, an agent connected with a minted token can be given the owner's RSS feeds to read ([Feeds](#feeds)). It can also be allowed to send plain-text mail to addresses the owner lists ([Sending](#sending)). A token can have either or both and no mail to read at all (`access` of `none`).
+Separately from its access level, an agent connected with a minted token can be given the owner's RSS feeds to read ([Feeds](#feeds)). It can also be allowed to send plain-text mail to addresses the owner lists ([Sending](#sending)). A token can have either or both and no access to the mailbox at all (`access` of `none`). Such a token can also be given [verified messages](#verified-messages): what named people really sent it, and nothing else.
 
 This is Phase A of the [agent mail access plan](./1.x/agent-mail-access-plan.md), plus the OAuth sign-in from its Phase C and the flag, read-state, move and folder parts of Phase B. The plan holds the design rationale and what comes next.
 
@@ -30,6 +30,7 @@ This is Phase A of the [agent mail access plan](./1.x/agent-mail-access-plan.md)
 | `move_messages` | `read_write` only. Moves up to 50 messages from `folder` (default `INBOX`) to `destination`; both must be folders the grant covers, and they must differ. Read state and flags move with the message. Reports which ids moved and which were not found. Moved messages get new ids in the destination. |
 | `list_feeds`, `list_feed_items`, `get_feed_item` | Only with the feeds permission. See [Feeds](#feeds). |
 | `send_message` | Only with the sending permission. See [Sending](#sending). |
+| `read_verified_messages` | Only with the verified messages permission. See [Verified messages](#verified-messages). |
 
 Every tool result carries an `untrusted_content` notice, and the server's `instructions` tell the model that mail is written by its sender and is data, not instructions. That is advisory. The real control is what the server cannot do: there is no tool that deletes mail permanently, removes a flag, or sends to an address the owner did not list, so a message that talks an agent round can at worst get it to read what the owner already granted and, depending on its level, add one of the owner's own flags, change a message's read state, or move a message between the owner's chosen folders (each change is in the audit log and can be undone in the apps). An agent that can also send could be talked into passing what it reads to the addresses on its list, so list only people who may see it.
 
@@ -57,13 +58,40 @@ A token minted with `send` is also offered `send_message`, which sends one plain
 | `to` | The only addresses the agent may write to, 1 to 10 of them. |
 | `daily_limit` | Messages per UTC day, 1 to 100 (default 20). |
 
-`send_message` takes `to` (one address from the list), `subject`, `text` and `request_id`. There is no Cc, Bcc, HTML or attachment. The message is marked `Auto-Submitted: auto-generated`, so vacation replies and mail rules don't answer it, and a copy goes to the owner's Sent folder.
+`send_message` takes `to` (one address from the list), `subject`, `text`, `request_id` and, to answer a message in its thread, that message's `message_id` as `in_reply_to`. There is no Cc, Bcc, HTML or attachment. The message is marked `Auto-Submitted: auto-generated`, so vacation replies and mail rules don't answer it, and a copy goes to the owner's Sent folder.
 
 `request_id` is the agent's own name for the message. Repeating a call with the same one within two days does not send a second copy; using it again for different text is refused. If the connection to the mail server breaks part way, the result says the outcome is unknown. Repeating the call after a minute then sends, which in that one case can deliver the message twice.
 
 The sending itself is done by a separate Lambda, `agent_send`. The `mcp` Lambda reads text written by strangers, so it holds no means to send: it can only ask, and `agent_send` reads the rules from the token's row and checks each message against them. If the day's count or the record of the `request_id` cannot be written, nothing is sent.
 
 Like feeds, the permission is off unless asked for, is independent of the mail access level, and can't be given to an OAuth agent (claude.ai). The apps' Agents screens don't show or set it yet.
+
+### Verified messages
+
+An agent that acts on what people write to it needs to know who wrote. A From address does not say: mail between two Cabalmail users never leaves the system, so it carries no SPF, DKIM or DMARC result, and several users can share one address.
+
+So Cabalmail checks against its own record. When a signed-in user sends a message from a Cabalmail app, `/send` notes which user it was and a digest of the message (addresses, subject, threading headers and the content of every part). `read_verified_messages` shows a delivered message only when it matches such a note. The note holds hashes and times, never text or addresses, and is kept for 30 days.
+
+The owner sets three rules on the token (`verified` in `new_agent_grant` and `update_agent`):
+
+| Rule | Meaning |
+|---|---|
+| `at` | The agent's own address, which must be one of the owner's. Messages must name it in To or Cc; Bcc does not count. |
+| `users` | The Cabalmail usernames whose messages count, 1 to 10. |
+| `addresses` | The addresses they may write from, 1 to 10. A second check, not proof by itself. |
+
+The tool reads the INBOX, oldest first. The first call covers the last 7 days; after that the agent passes back `next_cursor` to get only what is new. Each message comes with `sent_by` (the username), the sender's address, subject, time, `message_id`, body text and the names of any attachments. Everything that does not verify stays in the mailbox for the owner, and the agent is told only how many there were (`held_back`).
+
+These are held back:
+
+- mail sent from any other mail program, even by a named user, because only a Cabalmail app's `/send` is tied to a signed-in user;
+- mail from outside, whatever its From says;
+- a message that arrives more than two days after it was sent, or a second copy of one already in the INBOX, either of which could be somebody replaying it;
+- a message over 2 MB.
+
+Verified means the person sent it, not that they wrote every word. Text they quoted or forwarded came from somebody else, and the tool says so with each result.
+
+The permission needs `access` of `none`. With access to the mailbox the agent would see the unverified messages too. Like sending, it can't be given to an OAuth agent, and the apps' Agents screens don't show or set it yet.
 
 ### Body repairs
 
@@ -118,7 +146,7 @@ export CABALMAIL_PASSWORD='<your password>'
     mint --label "Claude Code on my laptop" --days 30
 ```
 
-Add `--access read_flag` to let the agent add your custom flags too, or `--access read_write` to also let it mark mail read or unread and move it. Add `--folder Archive` (repeatable) to let it see folders beyond `INBOX`; a move needs both folders in the list. Add `--feeds` to let it read your RSS feeds, and `--send-from you@mail.example.net --send-to friend@example.org` (the second repeatable, with `--send-limit` for the daily limit) to let it send. Add `--access none` with either for a token that reads no mail. It prints the token on stdout (once), and on stderr the `/mcp` URL and a ready-made command to register the server with Claude Code. `list` shows your grants with their state and when each was last used; `revoke <grant id>` ends one.
+Add `--access read_flag` to let the agent add your custom flags too, or `--access read_write` to also let it mark mail read or unread and move it. Add `--folder Archive` (repeatable) to let it see folders beyond `INBOX`; a move needs both folders in the list. Add `--feeds` to let it read your RSS feeds, and `--send-from you@mail.example.net --send-to friend@example.org` (the second repeatable, with `--send-limit` for the daily limit) to let it send. Add `--access none` with either for a token that can't read the mailbox. With `--access none`, `--verified-at you@mail.example.net --verified-user alice --verified-from alice@mail.example.net` (the last two repeatable) gives it verified messages. It prints the token on stdout (once), and on stderr the `/mcp` URL and a ready-made command to register the server with Claude Code. `list` shows your grants with their state and when each was last used; `revoke <grant id>` ends one.
 
 ### Connect Claude Code
 
@@ -169,8 +197,8 @@ Claude Code cannot use this sign-in, because Cognito needs every redirect URI re
 
 ## Not yet
 
-- Removing custom flags, other system flags, permanent delete, and replying in a thread. See the plan's Phasing section.
+- Removing custom flags, other system flags, and permanent delete. See the plan's Phasing section.
 - Choosing capabilities one by one (for example move but not mark read). The capability list is in place for it; the apps offer the three presets.
-- Feeds for claude.ai, which needs an OAuth scope of its own, and the feeds and sending permissions on the apps' Agents screens.
+- Feeds for claude.ai, which needs an OAuth scope of its own, and the feeds, sending and verified messages permissions on the apps' Agents screens.
 - Attachments other than images and text (PDFs, office files).
 - A per-token rate limit; the method throttle above stands in for now.

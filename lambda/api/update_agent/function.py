@@ -1,12 +1,13 @@
 '''Renames one of the caller's agents, or changes its access level, the
-folders it covers, whether it may read feeds, or how it may send.
+folders it covers, whether it may read feeds, how it may
+send, or whose verified messages it reads.
 
 docs/1.x/agent-access-settings-plan.md. Works on both kinds of agent that
 get_agent_access lists:
 
 - a minted token (16-hex `agent_id`): its grant row's label, access, folders,
-  feeds and send. Only a token can have access "none" (no mail), feeds or
-  send. The
+  feeds, send and verified. Only a token can have access "none" (no mail) or
+  any of the last three. The
   authorizer reads them on every request, so a change applies to the next
   one. A revoked or expired grant cannot be changed.
 - an OAuth agent (`oauth-<client id>`): its row's label, access and folders.
@@ -17,9 +18,10 @@ get_agent_access lists:
 
 Body: {"agent_id": "...", "label": "..."?, "access": "read_only" |
 "read_flag" | "read_write" | "none"?, "folders": ["INBOX", ...]?, "feeds":
-true | false?, "send": {"from", "to", "daily_limit"} | false?}; at least one of
-label, access, folders, feeds and send. `send` replaces the whole set of rules,
-and false takes the permission away. Response: the agent as get_agent_access shows it.
+true | false?, "send": {"from", "to", "daily_limit"} | false?,
+"verified": {"at", "users", "addresses"} | false?}; at least one besides the id.
+`send` and `verified` replace the whole set of rules, and false takes the
+permission away. Response: the agent as get_agent_access shows it.
 '''
 import time
 from agent_access import ( # pylint: disable=import-error
@@ -38,7 +40,7 @@ from agent_grants import ( # pylint: disable=import-error
     is_live,
     json_object_body,
     public_view,
-    require_own_sender,
+    require_own_address,
     response,
     user_grants,
     validate_access,
@@ -47,6 +49,7 @@ from agent_grants import ( # pylint: disable=import-error
     validate_label,
     validate_scope,
     validate_send,
+    validate_verified,
 )
 
 
@@ -67,22 +70,31 @@ def handler(event, _context):
         if body.get('folders') is not None:
             # Stored as a string set on both kinds of row, as minting does.
             changes['folders'] = set(validate_folders(body.get('folders')))
-        if body.get('feeds') is not None:
-            if kind == KIND_OAUTH:
-                raise ValueError('feeds can only be given to a token')
-            changes['feeds'] = validate_feeds(body.get('feeds'))
-        if body.get('send') is not None:
-            if kind == KIND_OAUTH:
-                raise ValueError('send can only be given to a token')
-            changes['send'] = validate_send(body.get('send'))
-            require_own_sender(user, changes['send'])
+        changes.update(_token_changes(user, kind, body))
         if not changes:
-            raise ValueError('nothing to change: give label, access, folders, feeds or send')
+            raise ValueError('nothing to change: give label, access, folders, feeds, send '
+                             'or verified')
     except ValueError as err:
         return response(400, {'status': f'Invalid input: {err}'})
     if kind == KIND_OAUTH:
         return update_oauth(user, agent, changes)
     return update_token(user, agent, changes)
+
+
+def _token_changes(user, kind, body):
+    '''The changes only a minted token can have: feeds, send and verified.'''
+    changes = {}
+    for field, validate in (('feeds', validate_feeds), ('send', validate_send),
+                            ('verified', validate_verified)):
+        if body.get(field) is None:
+            continue
+        if kind == KIND_OAUTH:
+            raise ValueError(f'{field} can only be given to a token')
+        changes[field] = validate(body.get(field))
+    for field, key in (('send', 'from'), ('verified', 'at')):
+        if changes.get(field):
+            require_own_address(user, changes[field][key], f'{field}.{key}')
+    return changes
 
 
 def _update_expression(changes):
@@ -93,8 +105,8 @@ def _update_expression(changes):
 
 
 def _scope_suffix(changes):
-    '''The new access level, feeds, sending and folders for the log line, so a widening
-    is on record. Never the label, which the owner typed.'''
+    '''The new access level, feeds, sending, verified messages and folders for
+    the log line, so a widening is on record. Never the label, which the owner typed.'''
     parts = ''
     if 'access' in changes:
         parts += f' access={changes["access"]}'
@@ -102,6 +114,8 @@ def _scope_suffix(changes):
         parts += f' feeds={changes["feeds"]}'
     if 'send' in changes:
         parts += f' send={changes["send"] is not None}'
+    if 'verified' in changes:
+        parts += f' verified={changes["verified"] is not None}'
     if 'folders' in changes:
         parts += f' folders={",".join(sorted(changes["folders"]))}'
     return parts
@@ -121,7 +135,7 @@ def update_token(user, grant_id, changes):
     after = dict(match, **changes)
     try:
         validate_scope(after.get('access'), after.get('feeds') is True,
-                       changes.get('folders'), after.get('send'))
+                       changes.get('folders'), after.get('send'), after.get('verified'))
     except ValueError as err:
         return response(400, {'status': f'Invalid input: {err}'})
     expression, names, values = _update_expression(changes)
