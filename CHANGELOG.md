@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.77.0] - 2027-01-01
+
+### Added
+- **Sending for agents, within rules the owner sets.** A minted token can
+  be given a new, separate `send` permission, off by default: the MCP
+  server then offers `send_message`, which sends one plain-text email
+  from one address of the owner's, only to addresses the owner listed,
+  up to a daily limit. A new `agent_send` Lambda checks those rules and
+  does the sending, so the one that reads mail and feeds never can.
+  Repeating a call does not send twice. Mint one with
+  `scripts/agent-grant.py mint --send-from ... --send-to ...`. See
+  `docs/agent-access.md`, "Sending".
+- **Feed reading for agents.** The MCP server can list the owner's RSS
+  feeds (`list_feeds`), list what arrived in them since a cursor
+  (`list_feed_items`) and return an item's text (`get_feed_item`). All
+  three only read. They are offered to a minted token that has the new,
+  separate `feeds` permission, which is off by default, so agents
+  already connected gain nothing. A token can also have `access: none`:
+  feeds and no mail at all. Mint one with
+  `scripts/agent-grant.py mint --feeds --access none`. See
+  `docs/agent-access.md`, "Feeds".
+- **Verified messages for agents.** An agent can be allowed to read only
+  the messages that people its owner named really sent it. `/send` now
+  records which signed-in user sent each message, as hashes kept for 30
+  days, and the MCP server's `read_verified_messages` shows a delivered
+  message only when it matches. Everything else stays in the mailbox,
+  and the agent is told only how many there were. Off by default, for
+  minted tokens with no mail access. Agents that can send can now also
+  answer in a thread. See `docs/agent-access.md`, "Verified messages".
+
 ## [1.76.2] - 2026-12-31
 
 ### Fixed
