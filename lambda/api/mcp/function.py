@@ -39,9 +39,20 @@ each checking that again before it touches IMAP:
   * move_messages (capability `move`; read_write) moves messages from one of
     the grant's folders to another of them, so it can never take mail out of
     the agent's view or put it where the agent cannot see it.
-None deletes, expunges or sends. These are the only code here that opens a
-folder read-write, and a grant without the capability is not even offered the
-tool.
+A fourth capability, `read_feeds`, is separate from the access level: it
+unlocks the feed tools (feed_tools.py), which read the owner's RSS feeds and
+change nothing. A grant may have it with no mail access at all, and is then
+offered no mail tool.
+A fifth, `send`, is separate too: it unlocks send_message (send_tool.py), which
+asks the agent_send Lambda to send one plain-text email under rules the owner
+put on the token. This Lambda cannot send, or change those rules.
+A sixth, `read_verified`, is for a grant with no mail access: it unlocks
+read_verified_messages (verified_tool.py), which shows only what named people
+really sent.
+
+None of the tools deletes or expunges. The three writes are the only
+code here that opens a folder read-write, and a grant without the capability
+is not even offered the tool.
 
 Everything a message carries (subject, names, addresses, body, attachments)
 was written by its sender. Tool results say so in an `untrusted_content`
@@ -58,6 +69,10 @@ import re
 import time
 from email.policy import default as default_policy
 from imapclient.exceptions import IMAPClientError # pylint: disable=import-error
+import feed_tools # pylint: disable=import-error
+import send_tool # pylint: disable=import-error
+import verified_tool # pylint: disable=import-error
+from tool_support import ToolError, int_arg # pylint: disable=import-error
 from mail_text import ( # pylint: disable=import-error
     attachments,
     body_text,
@@ -82,7 +97,7 @@ from helper import ( # pylint: disable=import-error
 )
 
 SERVER_NAME = 'cabalmail'
-SERVER_VERSION = '1.2.0'
+SERVER_VERSION = '1.5.0'
 
 # Newest first. A client asking for one of these gets it back; anything else
 # gets the newest, and the client decides whether it can continue.
@@ -107,6 +122,13 @@ MAX_WRITE_IDS = MAX_FLAG_IDS
 CAP_FLAG = 'flag'
 CAP_MARK_READ = 'mark_read'
 CAP_MOVE = 'move'
+# The one capability that is not a mail write: it unlocks the feed tools
+# (feed_tools.py), and no access level includes it.
+CAP_READ_FEEDS = 'read_feeds'
+# Unlocks send_message (send_tool.py); no access level includes it either.
+CAP_SEND = 'send'
+# Unlocks read_verified_messages (verified_tool.py), in place of mail access.
+CAP_READ_VERIFIED = 'read_verified'
 # What each access level grants, for a context that carries no capability
 # list (an authorizer older than this Lambda). Must match agent_grants.
 ACCESS_CAPABILITIES = {
@@ -418,14 +440,10 @@ WRITE_TOOLS = (
     (MOVE_MESSAGES_TOOL, CAP_MOVE),
 )
 _TOOL_CAPABILITY = {tool['name']: capability for tool, capability in WRITE_TOOLS}
+ACCESS_NONE = 'none'
 
 
-class ToolError(Exception):
-    '''A failure the model should see as a tool result with isError set, as
-    opposed to a JSON-RPC protocol error.'''
-
-
-class Grant:  # pylint: disable=too-few-public-methods
+class Grant:  # pylint: disable=too-few-public-methods,too-many-instance-attributes
     '''The caller's grant, as the agent authorizer resolved it.'''
 
     def __init__(self, context):
@@ -433,13 +451,19 @@ class Grant:  # pylint: disable=too-few-public-methods
         self.grant_id = context.get('grant_id') or ''
         self.access = context.get('access') or ''
         self.folders = [f for f in (context.get('folders') or '').split(',') if f]
-        if not self.user or not self.folders:
-            raise ValueError('authorizer context is missing the grant')
+        if self.access == ACCESS_NONE:
+            self.folders = []
         listed = context.get('capabilities')
         if isinstance(listed, str):
             self.capabilities = frozenset(c for c in listed.split(',') if c)
         else:
             self.capabilities = frozenset(ACCESS_CAPABILITIES.get(self.access, ()))
+        self.send_from = context.get('send_from') or ''
+        self.send_to = [a for a in (context.get('send_to') or '').split(',') if a]
+        self.verified = verified_tool.parse_rules(context.get('verified'))
+        if not self.user or not (self.folders or self.can_read_feeds or self.can_send
+                                 or self.can_read_verified):
+            raise ValueError('authorizer context is missing the grant')
 
     def can(self, capability):
         '''True when the grant includes `capability`.'''
@@ -460,18 +484,67 @@ class Grant:  # pylint: disable=too-few-public-methods
         '''True when the grant may move messages between its folders.'''
         return self.can(CAP_MOVE)
 
+    @property
+    def can_read_feeds(self):
+        '''True when the grant may read the owner's feeds.'''
+        return self.can(CAP_READ_FEEDS)
+
+    @property
+    def can_send(self):
+        '''True when the grant may ask agent_send to send mail.'''
+        return self.can(CAP_SEND) and bool(self.send_to)
+
+    @property
+    def can_read_verified(self):
+        '''True when the grant may read the messages that verify. Never along
+        with mail access, which would show it the others too.'''
+        return (self.can(CAP_READ_VERIFIED) and self.verified is not None
+                and not self.can_read_mail)
+
+    @property
+    def can_read_mail(self):
+        '''True when the grant covers mail at all: one with no folders is for
+        feeds, sending or verified messages only, and is offered no tool that
+        reads the mailbox.'''
+        return bool(self.folders)
+
     def offers(self, tool_name):
         '''True when `tool_name` is one this grant may call.'''
+        if tool_name in feed_tools.TOOL_NAMES:
+            return self.can_read_feeds
+        if tool_name in send_tool.TOOL_NAMES:
+            return self.can_send
+        if tool_name in verified_tool.TOOL_NAMES:
+            return self.can_read_verified
+        if not self.can_read_mail:
+            return False
         capability = _TOOL_CAPABILITY.get(tool_name)
         return capability is None or self.can(capability)
 
     def tools(self):
         '''The tools this grant is offered.'''
-        return list(TOOLS) + [tool for tool, capability in WRITE_TOOLS
-                              if self.can(capability)]
+        offered = TOOLS + [tool for tool, _ in WRITE_TOOLS] + list(feed_tools.TOOLS)
+        offered.append(verified_tool.TOOL)
+        offered = [tool for tool in offered if self.offers(tool['name'])]
+        if self.can_send:
+            offered.append(send_tool.describe(self.send_from, self.send_to))
+        return offered
 
     def instructions(self):
         '''The server instructions for this grant's capabilities.'''
+        parts = []
+        if self.can_read_mail:
+            parts.append(self.mail_instructions())
+        if self.can_read_feeds:
+            parts.append(feed_tools.INSTRUCTIONS)
+        if self.can_read_verified:
+            parts.append(verified_tool.INSTRUCTIONS)
+        if self.can_send:
+            parts.append(send_tool.INSTRUCTIONS)
+        return ' '.join(parts)
+
+    def mail_instructions(self):
+        '''The part of the instructions about mail.'''
         if self.can_mark_read or self.can_move:
             return ORGANIZING_INSTRUCTIONS
         if self.can_flag:
@@ -593,7 +666,8 @@ def tools_call(msg_id, params, grant):
         # not a bare 502 that reads as the server being down.
         outcome = 'internal_error'
         print(f'[mcp] internal error grant_id={grant.grant_id} tool={name}: {err!r}')
-        result = _tool_error('Something went wrong reading the mailbox.')
+        what = 'feeds' if name in feed_tools.TOOL_NAMES else 'mailbox'
+        result = _tool_error(f'Something went wrong reading the {what}.')
     audit(grant, name, arguments, outcome, int((time.monotonic() - start) * 1000))
     return _rpc_result(msg_id, result)
 
@@ -612,6 +686,14 @@ def audit(grant, tool, arguments, outcome, duration_ms):
         'outcome': outcome,
         'duration_ms': duration_ms,
     }
+    if tool in feed_tools.TOOL_NAMES:
+        del record['folder'], record['message_id']
+        record.update(feed_tools.audit_fields(arguments))
+    if tool in send_tool.TOOL_NAMES:
+        del record['folder'], record['message_id']
+        record.update(send_tool.audit_fields(arguments))
+    if tool in verified_tool.TOOL_NAMES:
+        record['folder'] = 'INBOX'
     if tool == 'get_attachment':
         record['part'] = arguments.get('part')
     if tool in _TOOL_CAPABILITY:
@@ -683,8 +765,8 @@ def tool_list_folders(grant, _arguments):
 def tool_list_messages(grant, arguments):
     '''Newest-first page of envelopes, optionally filtered.'''
     folder = grant.folder(arguments.get('folder'))
-    limit = _int_arg(arguments, 'limit', DEFAULT_PAGE, 1, MAX_PAGE)
-    offset = _int_arg(arguments, 'offset', 0, 0, None)
+    limit = int_arg(arguments, 'limit', DEFAULT_PAGE, 1, MAX_PAGE)
+    offset = int_arg(arguments, 'offset', 0, 0, None)
     criteria = search_criteria(arguments)
     client = get_imap_client(None, grant.user, folder, True)
     try:
@@ -713,7 +795,7 @@ def tool_get_message(grant, arguments):
         uid = validate_uid(arguments.get('id'))
     except ValueError as err:
         raise ToolError(str(err)) from err
-    max_chars = _int_arg(arguments, 'max_chars', DEFAULT_BODY_CHARS, 1000, MAX_BODY_CHARS)
+    max_chars = int_arg(arguments, 'max_chars', DEFAULT_BODY_CHARS, 1000, MAX_BODY_CHARS)
     client = get_imap_client(None, grant.user, folder, True)
     try:
         fetched = client.fetch([uid], MESSAGE_FETCH_KEYS)
@@ -764,7 +846,7 @@ def tool_get_attachment(grant, arguments):
         index = validate_part_index(arguments.get('part'))
     except ValueError as err:
         raise ToolError(str(err)) from err
-    max_chars = _int_arg(arguments, 'max_chars', DEFAULT_BODY_CHARS, 1000, MAX_BODY_CHARS)
+    max_chars = int_arg(arguments, 'max_chars', DEFAULT_BODY_CHARS, 1000, MAX_BODY_CHARS)
     message = _fetch_message(grant.user, folder, uid)
     part = next((p for i, p in enumerate(message.walk()) if i == index), None)
     if part is None or index == 0 or part.is_multipart():
@@ -958,6 +1040,9 @@ _TOOL_HANDLERS = {
     'add_flag': tool_add_flag,
     'mark_read': tool_mark_read,
     'move_messages': tool_move_messages,
+    **feed_tools.HANDLERS,
+    **send_tool.HANDLERS,
+    **verified_tool.HANDLERS,
 }
 
 
@@ -1065,16 +1150,6 @@ def resolve_custom_flag(value, palette):
     names = ', '.join(f'"{label}"' for _, label in palette) or 'none'
     raise ToolError(f'No custom flag named {value!r}. The owner\'s custom flags: {names}. '
                     'Flags are created by the owner in their mail app, not here.')
-
-
-def _int_arg(arguments, name, default, low, high):
-    value = arguments.get(name, default)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ToolError(f'{name} must be an integer')
-    if value < low or (high is not None and value > high):
-        bound = f'between {low} and {high}' if high is not None else f'at least {low}'
-        raise ToolError(f'{name} must be {bound}')
-    return value
 
 
 def search_criteria(arguments):

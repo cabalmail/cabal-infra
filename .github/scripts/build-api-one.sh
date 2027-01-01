@@ -103,12 +103,19 @@ fi
 # URL normalizer, guarded HTTP fetch, feed parser, cadence math. They import
 # only each other, the stdlib, and the third-party pins in the consuming
 # function's requirements.txt; ship the whole set whenever any is imported.
-if grep -qE '^[[:space:]]*(from|import)[[:space:]]+rss_' function.py 2>/dev/null; then
+# Every sibling module is scanned, not just function.py: in mcp the import is
+# in feed_tools.py.
+if grep -qE '^[[:space:]]*(from|import)[[:space:]]+rss_' ./*.py 2>/dev/null; then
   cp ../_shared/rss_*.py ./build/
 fi
 # send imports smtp_session (private-submission dial); stdlib-only module.
 if grep -qE '^[[:space:]]*(from|import)[[:space:]]+smtp_session' function.py 2>/dev/null; then
   cp ../_shared/smtp_session.py ./build/smtp_session.py
+fi
+# send records who sent what and mcp checks it (in its verified_tool.py), both
+# through sent_record; stdlib-only module.
+if grep -qE '^[[:space:]]*(from|import)[[:space:]]+sent_record' ./*.py 2>/dev/null; then
+  cp ../_shared/sent_record.py ./build/sent_record.py
 fi
 # fetch_bimi rasterizes BIMI SVG logos to PNG with a bundled static resvg
 # binary (fetched + sha256-verified at build time, not committed). It ships

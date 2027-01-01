@@ -190,10 +190,12 @@ resource "aws_iam_role" "mcp" {
 }
 
 # Deliberately narrower than the call module's policy: no S3 message cache,
-# no Route 53, SNS, SQS or Cognito, and of DynamoDB only GetItem on the
-# preferences table, for the user's flag palette (the labels of their custom
-# flags, and the slots add_flag may set). Besides that, the SSM parameters
-# helper.py reads at import and per call are the only AWS data it needs.
+# no Route 53, SNS, SQS or Cognito, and nothing that writes to DynamoDB or S3.
+# It reads the preferences table, for the user's flag palette (the labels of
+# their custom flags, and the slots add_flag may set); the RSS tables and
+# spilled item bodies, for the feed tools; and the SSM parameters helper.py
+# reads at import and per call. Sending is another function's job: a second
+# policy, in agent_send.tf, lets this role invoke it.
 resource "aws_iam_role_policy" "mcp" {
   #checkov:skip=CKV_AWS_290:the only unconstrained write actions are the EC2 ENI trio for VPC-attached Lambda networking - Lambda-managed interface ARNs only exist at runtime (mirrors AWSLambdaVPCAccessExecutionRole)
   #checkov:skip=CKV_AWS_355:same statement - ec2:Describe* has no resource-level scoping and the ENI create/delete targets are runtime values
@@ -216,6 +218,46 @@ resource "aws_iam_role_policy" "mcp" {
         Effect   = "Allow"
         Action   = ["dynamodb:GetItem"]
         Resource = "arn:aws:dynamodb:${var.region}:${data.aws_caller_identity.current.account_id}:table/cabal-user-preferences"
+      },
+      {
+        # Who sent a message (_shared/sent_record.py), read-only, and only
+        # those rows: the table also holds rate limits and send claims.
+        Effect   = "Allow"
+        Action   = ["dynamodb:GetItem"]
+        Resource = "arn:aws:dynamodb:${var.region}:${data.aws_caller_identity.current.account_id}:table/cabal-rate-limits"
+        Condition = {
+          "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = ["sentby#*"] }
+          Null                      = { "dynamodb:LeadingKeys" = "false" }
+        }
+      },
+      {
+        # The feed tools (mcp/feed_tools.py), read-only: which feeds the user
+        # follows, and the folders they are filed in. The per-item read state
+        # (cabal-rss-user-item-state) is left out because no tool reads it.
+        Effect = "Allow"
+        Action = ["dynamodb:Query"]
+        Resource = [
+          "arn:aws:dynamodb:${var.region}:${data.aws_caller_identity.current.account_id}:table/cabal-rss-subscription",
+          "arn:aws:dynamodb:${var.region}:${data.aws_caller_identity.current.account_id}:table/cabal-rss-folder",
+          "arn:aws:dynamodb:${var.region}:${data.aws_caller_identity.current.account_id}:table/cabal-rss-item/index/by_fetched",
+        ]
+      },
+      {
+        # GetItem for one item, BatchGetItem for a page of items and for the
+        # feeds' titles and fetch health.
+        Effect = "Allow"
+        Action = ["dynamodb:GetItem", "dynamodb:BatchGetItem"]
+        Resource = [
+          "arn:aws:dynamodb:${var.region}:${data.aws_caller_identity.current.account_id}:table/cabal-rss-item",
+          "arn:aws:dynamodb:${var.region}:${data.aws_caller_identity.current.account_id}:table/cabal-rss-feed",
+        ]
+      },
+      {
+        # Item bodies too large for a table row, keyed items/<feed>/<item>.
+        Effect = "Allow"
+        Action = ["s3:GetObject"]
+        # iam-wildcard-ok: runtime-only S3 object keys under the items/ prefix
+        Resource = "${aws_s3_bucket.rss_cache.arn}/items/*"
       },
       {
         Effect = "Allow"
@@ -293,6 +335,8 @@ resource "aws_lambda_function" "mcp" {
       IMAP_INTERNAL_HOST          = var.imap_internal_host
       IMAP_POOL_ENABLED           = var.imap_pool_enabled ? "true" : "false"
       USER_PREFERENCES_TABLE_NAME = "cabal-user-preferences"
+      RSS_CACHE_BUCKET            = aws_s3_bucket.rss_cache.bucket
+      AGENT_SEND_FUNCTION         = aws_lambda_function.agent_send.function_name
     }
   }
 

@@ -337,7 +337,8 @@ class SettingsEndpointTests(_AccessCase):
         self.assertEqual(oauth_view, {
             'agent_id': OAUTH_AGENT, 'kind': 'oauth', 'label': 'claude.ai',
             'folders': ['INBOX'], 'access': 'read_flag', 'max_access': 'read_flag',
-            'created_at': NOW, 'connected_at': NOW - 60, 'expires_at': None,
+            'feeds': False, 'send': None, 'verified': None, 'created_at': NOW,
+            'connected_at': NOW - 60, 'expires_at': None,
             'last_used_at': NOW, 'revoked': False, 'live': True})
         self.assertIsNone(token_view['max_access'])
         self.assertEqual(token_view['agent_id'], grant['grant_id'])
@@ -422,6 +423,54 @@ class SettingsEndpointTests(_AccessCase):
         self.assertEqual((view['agent_id'], view['access']), (grant['grant_id'], 'read_only'))
         self.switch(True)
         self.assertEqual(self.authorize(grant['token'])['context']['access'], 'read_only')
+
+    def test_feeds_are_off_unless_asked_for(self):
+        self.switch(True)
+        for access in ('read_only', 'read_flag', 'read_write'):
+            grant = self.mint(access=access)
+            self.assertIs(grant['feeds'], False)
+            self.assertNotIn('read_feeds', self.authorize(grant['token'])['context']['capabilities'])
+        # A row minted before the permission existed has no `feeds` at all.
+        for row in self.grants.rows.values():
+            row.pop('feeds')
+        self.assertNotIn('read_feeds', self.authorize(grant['token'])['context']['capabilities'])
+
+    def test_a_feeds_only_token_reaches_no_mail(self):
+        self.switch(True)
+        grant = self.mint(access='none', feeds=True)
+        self.assertEqual((grant['access'], grant['feeds'], grant['folders']), ('none', True, []))
+        context = self.authorize(grant['token'])['context']
+        self.assertEqual((context['access'], context['capabilities'], context['folders']),
+                         ('none', 'read_feeds', ''))
+
+    def test_feeds_and_mail_access_change_independently(self):
+        self.switch(True)
+        grant = self.mint(access='read_flag')
+        def update(**changes):
+            return _body(update_agent.handler(_cognito_event('alice', dict(
+                changes, agent_id=grant['grant_id'])), None))
+        self.assertIs(update(feeds=True)[1]['feeds'], True)
+        context = self.authorize(grant['token'])['context']
+        self.assertEqual((context['capabilities'], context['folders']),
+                         ('flag,read_feeds', 'INBOX'))
+        self.assertEqual(update(access='none')[1]['folders'], [])
+        self.assertEqual(self.authorize(grant['token'])['context']['folders'], '')
+        # Nothing may leave the token reaching neither mail nor feeds.
+        self.assertEqual(update(feeds=False)[0], 400)
+        self.assertEqual(update(folders=['INBOX'])[0], 400)
+        self.assertEqual(update(access='read_only', feeds=False)[1]['folders'], ['INBOX'])
+        self.assertEqual(self.authorize(grant['token'])['context']['capabilities'], '')
+
+    def test_feeds_validation(self):
+        for body in ({'access': 'none'}, {'access': 'none', 'feeds': False}, {'feeds': 'true'},
+                     {'feeds': 1}, {'access': 'none', 'feeds': True, 'folders': ['INBOX']}):
+            self.assertIn('Invalid input', self.mint(**body)['status'], body)
+        self.switch(True)
+        self.authorize(self.oauth_token())
+        for body in ({'feeds': True}, {'feeds': False}, {'access': 'none'}):
+            response = update_agent.handler(
+                _cognito_event('alice', dict(body, agent_id=OAUTH_AGENT)), None)
+            self.assertEqual(response['statusCode'], 400, body)
 
     def test_update_validation(self):
         self.switch(True)

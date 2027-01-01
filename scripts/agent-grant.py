@@ -10,8 +10,12 @@ needed. See docs/agent-access.md.
 Grants cover INBOX unless minted with ``--folder`` (repeatable), and are
 read-only unless minted with ``--access read_flag``, which also lets the agent
 add your own custom flags, or ``--access read_write``, which also lets it mark
-messages read or unread and move them between its folders (it never deletes or
-sends). The token is shown once,
+messages read or unread and move them between its folders (it never deletes). ``--feeds`` also lets the agent read your RSS feeds; with ``--access
+none`` it can read feeds and no mail at all. ``--send-from`` and ``--send-to``
+let it send plain-text mail from that one address of yours to those addresses
+only, at most ``--send-limit`` messages a day. ``--verified-at``,
+``--verified-user`` and ``--verified-from`` let it read the messages those
+Cabalmail users really sent to that address of yours, and no other mail. The token is shown once,
 at mint time; the service keeps only its hash, so a lost token is revoked and
 re-minted, never recovered.
 
@@ -122,11 +126,19 @@ def when(epoch):
     return moment.strftime("%Y-%m-%d %H:%M UTC")
 
 
+def scope(grant):
+    """What a grant covers: its mail folders, plus "+feeds", "+send" and "+verified"."""
+    return ((",".join(grant.get("folders") or []) or "-")
+            + ("+feeds" if grant.get("feeds") else "")
+            + ("+send" if grant.get("send") else "")
+            + ("+verified" if grant.get("verified") else ""))
+
+
 def describe(grant):
     """One line per grant for the listing."""
     state = "live" if grant.get("live") else ("revoked" if grant.get("revoked") else "expired")
     return (f"{grant['grant_id']}  {state:<7}  {grant.get('access')}  "
-            f"{','.join(grant.get('folders') or [])}  expires {when(grant.get('expires_at'))}  "
+            f"{scope(grant)}  expires {when(grant.get('expires_at'))}  "
             f"last used {when(grant.get('last_used_at'))}  {grant.get('label') or ''}")
 
 
@@ -140,18 +152,41 @@ def parse_args(argv):
     mint = sub.add_parser("mint", help="mint a grant; prints its token once")
     mint.add_argument("--label", required=True, help="what the token is for")
     mint.add_argument("--days", type=int, default=90, help="lifetime in days (1-365, default 90)")
-    mint.add_argument("--access", choices=("read_only", "read_flag", "read_write"),
+    mint.add_argument("--access", choices=("read_only", "read_flag", "read_write", "none"),
                       default="read_only",
                       help="read_only (default); read_flag to also let the agent add "
                            "your custom flags; read_write to also let it mark mail read "
-                           "or unread and move it between its folders")
+                           "or unread and move it between its folders; none for no "
+                           "mail at all (with --feeds, --send-to or --verified-at)")
+    mint.add_argument("--feeds", action="store_true",
+                      help="also let the agent read your RSS feeds")
+    mint.add_argument("--send-from", metavar="ADDRESS",
+                      help="let the agent send plain-text mail from this address of yours")
+    mint.add_argument("--send-to", action="append", metavar="ADDRESS",
+                      help="an address the agent may write to; repeat for more (at most 10)")
+    mint.add_argument("--send-limit", type=int, default=20,
+                      help="messages the agent may send per UTC day (1-100, default 20)")
+    mint.add_argument("--verified-at", metavar="ADDRESS",
+                      help="let the agent read verified messages sent to this address of "
+                           "yours (needs --access none)")
+    mint.add_argument("--verified-user", action="append", metavar="USERNAME",
+                      help="a Cabalmail user whose messages count; repeat for more")
+    mint.add_argument("--verified-from", action="append", metavar="ADDRESS",
+                      help="an address those users write from; repeat for more")
     mint.add_argument("--folder", action="append", dest="folders",
                       help="a folder the agent may see, as the apps show it (e.g. "
                            "Lists/News); repeat for more. Default: INBOX")
     sub.add_parser("list", help="list your grants, newest first")
     revoke = sub.add_parser("revoke", help="revoke a grant by its id")
     revoke.add_argument("grant_id")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.command == "mint" and bool(args.send_from) != bool(args.send_to):
+        parser.error("--send-from and --send-to go together")
+    if args.command == "mint":
+        verified = [args.verified_at, args.verified_user, args.verified_from]
+        if any(verified) and not all(verified):
+            parser.error("--verified-at, --verified-user and --verified-from go together")
+    return args
 
 
 def main(argv=None):
@@ -172,11 +207,19 @@ def main(argv=None):
         request = {"label": args.label, "expires_in_days": args.days, "access": args.access}
         if args.folders:
             request["folders"] = args.folders
+        if args.feeds:
+            request["feeds"] = True
+        if args.send_from:
+            request["send"] = {"from": args.send_from, "to": args.send_to,
+                               "daily_limit": args.send_limit}
+        if args.verified_at:
+            request["verified"] = {"at": args.verified_at, "users": args.verified_user,
+                                   "addresses": args.verified_from}
         status, body = http_json(f"{base}/new_agent_grant", "POST", request, headers)
         if status != 201:
             fail(f"mint failed ({status}): {body}")
         print(f"{LOG_TAG} minted grant {body['grant_id']} "
-              f"({body.get('access', args.access)}, {','.join(body.get('folders') or ['INBOX'])}, "
+              f"({body.get('access', args.access)}, {scope(body)}, "
               f"expires {when(body['expires_at'])})",
               file=sys.stderr)
         print(f"{LOG_TAG} the token below is shown once; store it now.", file=sys.stderr)
