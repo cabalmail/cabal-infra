@@ -32,6 +32,7 @@ resource "aws_security_group" "sinkhole" {
 }
 
 resource "aws_security_group_rule" "sinkhole_egress" {
+  #checkov:skip=CKV_AWS_382:same open egress as the mail tiers (SSM API calls and ECR pulls). Skipped here rather than in .checkov.baseline because checkov reports this count-gated rule on some runs and not on others, and a baseline entry fails the drift check on the runs that miss it
   count             = var.sinkhole ? 1 : 0
   type              = "egress"
   protocol          = "-1"

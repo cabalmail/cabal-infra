@@ -1,11 +1,12 @@
 '''Renames one of the caller's agents, or changes its access level, the
-folders it covers or whether it may read feeds.
+folders it covers, whether it may read feeds, or how it may send.
 
 docs/1.x/agent-access-settings-plan.md. Works on both kinds of agent that
 get_agent_access lists:
 
-- a minted token (16-hex `agent_id`): its grant row's label, access, folders
-  and feeds. Only a token can have access "none" (no mail) or feeds. The
+- a minted token (16-hex `agent_id`): its grant row's label, access, folders,
+  feeds and send. Only a token can have access "none" (no mail), feeds or
+  send. The
   authorizer reads them on every request, so a change applies to the next
   one. A revoked or expired grant cannot be changed.
 - an OAuth agent (`oauth-<client id>`): its row's label, access and folders.
@@ -16,8 +17,9 @@ get_agent_access lists:
 
 Body: {"agent_id": "...", "label": "..."?, "access": "read_only" |
 "read_flag" | "read_write" | "none"?, "folders": ["INBOX", ...]?, "feeds":
-true | false?}; at least one of label, access, folders and feeds. Response:
-the agent as get_agent_access shows it.
+true | false?, "send": {"from", "to", "daily_limit"} | false?}; at least one of
+label, access, folders, feeds and send. `send` replaces the whole set of rules,
+and false takes the permission away. Response: the agent as get_agent_access shows it.
 '''
 import time
 from agent_access import ( # pylint: disable=import-error
@@ -36,6 +38,7 @@ from agent_grants import ( # pylint: disable=import-error
     is_live,
     json_object_body,
     public_view,
+    require_own_sender,
     response,
     user_grants,
     validate_access,
@@ -43,6 +46,7 @@ from agent_grants import ( # pylint: disable=import-error
     validate_folders,
     validate_label,
     validate_scope,
+    validate_send,
 )
 
 
@@ -67,8 +71,13 @@ def handler(event, _context):
             if kind == KIND_OAUTH:
                 raise ValueError('feeds can only be given to a token')
             changes['feeds'] = validate_feeds(body.get('feeds'))
+        if body.get('send') is not None:
+            if kind == KIND_OAUTH:
+                raise ValueError('send can only be given to a token')
+            changes['send'] = validate_send(body.get('send'))
+            require_own_sender(user, changes['send'])
         if not changes:
-            raise ValueError('nothing to change: give label, access, folders or feeds')
+            raise ValueError('nothing to change: give label, access, folders, feeds or send')
     except ValueError as err:
         return response(400, {'status': f'Invalid input: {err}'})
     if kind == KIND_OAUTH:
@@ -84,13 +93,15 @@ def _update_expression(changes):
 
 
 def _scope_suffix(changes):
-    '''The new access level, feeds and folders for the log line, so a widening
+    '''The new access level, feeds, sending and folders for the log line, so a widening
     is on record. Never the label, which the owner typed.'''
     parts = ''
     if 'access' in changes:
         parts += f' access={changes["access"]}'
     if 'feeds' in changes:
         parts += f' feeds={changes["feeds"]}'
+    if 'send' in changes:
+        parts += f' send={changes["send"] is not None}'
     if 'folders' in changes:
         parts += f' folders={",".join(sorted(changes["folders"]))}'
     return parts
@@ -109,7 +120,8 @@ def update_token(user, grant_id, changes):
         return response(409, {'status': 'This agent was removed or has expired'})
     after = dict(match, **changes)
     try:
-        validate_scope(after.get('access'), after.get('feeds') is True, changes.get('folders'))
+        validate_scope(after.get('access'), after.get('feeds') is True,
+                       changes.get('folders'), after.get('send'))
     except ValueError as err:
         return response(400, {'status': f'Invalid input: {err}'})
     expression, names, values = _update_expression(changes)

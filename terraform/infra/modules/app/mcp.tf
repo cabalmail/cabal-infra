@@ -194,7 +194,8 @@ resource "aws_iam_role" "mcp" {
 # It reads the preferences table, for the user's flag palette (the labels of
 # their custom flags, and the slots add_flag may set); the RSS tables and
 # spilled item bodies, for the feed tools; and the SSM parameters helper.py
-# reads at import and per call.
+# reads at import and per call. Sending is another function's job: a second
+# policy, in agent_send.tf, lets this role invoke it.
 resource "aws_iam_role_policy" "mcp" {
   #checkov:skip=CKV_AWS_290:the only unconstrained write actions are the EC2 ENI trio for VPC-attached Lambda networking - Lambda-managed interface ARNs only exist at runtime (mirrors AWSLambdaVPCAccessExecutionRole)
   #checkov:skip=CKV_AWS_355:same statement - ec2:Describe* has no resource-level scoping and the ENI create/delete targets are runtime values
@@ -324,6 +325,7 @@ resource "aws_lambda_function" "mcp" {
       IMAP_POOL_ENABLED           = var.imap_pool_enabled ? "true" : "false"
       USER_PREFERENCES_TABLE_NAME = "cabal-user-preferences"
       RSS_CACHE_BUCKET            = aws_s3_bucket.rss_cache.bucket
+      AGENT_SEND_FUNCTION         = aws_lambda_function.agent_send.function_name
     }
   }
 
