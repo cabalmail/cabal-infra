@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.77.1] - 2027-01-02
+
+### Fixed
+- **Subscribing to a feed whose bare domain has no DNS address.** Feed
+  addresses are tried without `www.` first. In Lambda, looking up a domain
+  that has no address raises a plain `OSError` ("Device or resource busy")
+  instead of the resolver's own error, so the retry with `www.` never ran and
+  subscribing returned a 500. Every failed lookup now counts as a DNS
+  failure, in both the subscribe call and the background fetcher.
+
 ## [1.77.0] - 2027-01-01
 
 ### Added
