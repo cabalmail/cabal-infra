@@ -3,10 +3,13 @@ bounded feed fetch. Resolution and connections are injected; no network.
 
     python3 lambda/api/_shared/tests/test_rss_http.py
 '''
+import errno
 import gzip
 import os
+import socket
 import sys
 import unittest
+from unittest import mock
 
 _SHARED = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _SHARED)
@@ -89,6 +92,18 @@ class AddressGuard(unittest.TestCase):
         with self.assertRaises(rss_http.FetchError) as ctx:
             call('http://example.com/feed')
         self.assertEqual(ctx.exception.reason, 'scheme')
+
+
+class Resolution(unittest.TestCase):
+
+    def test_every_lookup_failure_is_a_dns_fetch_error(self):
+        # Lambda reports a host with no address as EBUSY, not as gaierror.
+        for failure in (socket.gaierror(socket.EAI_NONAME, 'not known'),
+                        OSError(errno.EBUSY, 'Device or resource busy')):
+            with mock.patch.object(rss_http.socket, 'getaddrinfo', side_effect=failure):
+                with self.assertRaises(rss_http.FetchError) as caught:
+                    rss_http.fetch('https://example.com/feed')
+            self.assertEqual(caught.exception.reason, 'dns')
 
 
 class Exchange(unittest.TestCase):

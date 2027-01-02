@@ -98,10 +98,14 @@ def strong_etag(etag):
 
 
 def default_resolve(host, port):
-    '''All IP address strings `host` resolves to, in getaddrinfo order.'''
+    '''All IP address strings `host` resolves to, in getaddrinfo order.
+
+    Every OSError is a DNS failure here, not only gaierror: in Lambda, a
+    host with no address record surfaces as a plain OSError (EBUSY, "Device
+    or resource busy"), and letting that escape skips the `www.` fallback.'''
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except socket.gaierror as err:
+    except OSError as err:
         raise FetchError('dns', str(err)) from err
     return [info[4][0] for info in infos]
 
