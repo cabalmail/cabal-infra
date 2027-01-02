@@ -171,6 +171,17 @@ class Subscribe(unittest.TestCase):
                          (200, body['subscription']['feed_id']))
         self.assertEqual(len(self.tables['cabal-rss-feed'].rows), 1)
 
+    def test_apex_without_dns_falls_back_to_www(self):
+        # Construction Physics: the apex has no address record at all.
+        self.responses = [FetchError('dns', 'no address'),
+                          FetchResult(status=200, url='https://www.example.com/feed', body=b'<rss/>',
+                                      content_type='application/rss+xml')]
+        self.parses = [ParsedFeed(feed_type='rss', title='Www Dns Only')]
+        status, _ = call(self.mod, body={'url': 'https://example.com/feed'})
+        self.assertEqual(status, 200)
+        row = next(iter(self.tables['cabal-rss-feed'].rows.values()))
+        self.assertEqual(row['canonical_url'], 'https://www.example.com/feed')
+
     def test_apex_front_page_redirect_falls_back_to_www(self):
         # GitHub Status: the apex redirects every path to the www front page
         # (HTML); the www form of the path asked for serves the feed. The
