@@ -1,4 +1,4 @@
-'''Sends one plain-text email for an agent, under the rules its owner put on
+'''Sends one email for an agent, under the rules its owner put on
 the agent's token.
 
 Not a route. The mcp Lambda's send_message tool invokes it, and nothing else
@@ -15,8 +15,11 @@ the owner can set:
   * `to`: the only addresses it can go to, one per message. No Cc, no Bcc.
   * `daily_limit`: messages per UTC day.
 
-The message is plain text with no attachments, and is marked Auto-Submitted
-so that vacation replies and rules do not answer it.
+The message is plain text, optionally followed by PNG pictures. With pictures
+it also gets an HTML body, written here from the escaped text with the pictures
+embedded, so the agent can send neither markup of its own nor a link to a
+remote picture. There are no other attachments. It is marked Auto-Submitted so
+that vacation replies and rules do not answer it.
 
 Sending twice: the caller names each message with a `request_id`, and a repeat
 of one that went out is answered without sending again for two days. When the
@@ -26,16 +29,19 @@ and sends after that. Unlike /send, a claim or count that cannot be written
 refuses the send, because the daily limit would mean nothing otherwise.
 
 Event: {"user", "grant_id", "to", "subject", "text", "request_id",
-"in_reply_to"?}. Result:
+"in_reply_to"?, "images"?: [{"png": base64, "alt"}]}. Result:
 {"ok": true, "duplicate": bool, "remaining_today": N or null} or {"ok": false,
 "error": "..."}, the error being fit to show the agent.
 '''
+import base64
 import hashlib
+import html
 import json
 import re
 import smtplib
 import time
 import uuid
+import zlib
 from datetime import datetime, timezone
 import boto3 # pylint: disable=import-error
 from botocore.exceptions import ClientError # pylint: disable=import-error
@@ -61,6 +67,13 @@ import smtp_session # pylint: disable=import-error
 
 MAX_SUBJECT_CHARS = 200
 MAX_TEXT_CHARS = 50000
+# Together 1.6 MB as base64, well under the 6 MB Lambda takes per invocation,
+# which bounds both the request to /mcp and the mcp Lambda's call to this one.
+MAX_IMAGES = 4
+MAX_IMAGE_BYTES = 300 * 1024
+MAX_IMAGE_PIXELS = 4096     # per side; a small file can unpack to a huge picture
+MAX_ALT_CHARS = 200
+PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 REQUEST_ID_RE = re.compile(r'^[A-Za-z0-9._:-]{1,128}\Z')
 MESSAGE_ID_RE = re.compile(r'^<[!-;=?-~]{1,250}>\Z')
 _HEADER_FORBIDDEN_RE = re.compile(r'[\x00-\x1f\x7f\x85\u2028\u2029]')
@@ -187,7 +200,59 @@ def checked_message(event, rules):
     if answers is not None and (not isinstance(answers, str) or not MESSAGE_ID_RE.match(answers)):
         raise Refused('in_reply_to must be a message_id, like <abc@example.net>.')
     return {'to': to_addr, 'subject': subject.strip(), 'text': text,
-            'request_id': request_id, 'in_reply_to': answers}
+            'request_id': request_id, 'in_reply_to': answers,
+            'images': checked_images(event.get('images'))}
+
+
+def checked_images(images):
+    '''The pictures as [{'png': bytes, 'alt': str}].'''
+    if images is None:
+        return []
+    if not isinstance(images, list) or len(images) > MAX_IMAGES:
+        raise Refused(f'images must be a list of at most {MAX_IMAGES} pictures.')
+    checked = []
+    for number, image in enumerate(images, 1):
+        if not isinstance(image, dict) or set(image) != {'png', 'alt'}:
+            raise Refused(f'Picture {number} must have png and alt, and nothing else.')
+        alt, encoded = image['alt'], image['png']
+        if (not isinstance(alt, str) or not alt.strip() or len(alt) > MAX_ALT_CHARS
+                or _HEADER_FORBIDDEN_RE.search(alt)):
+            raise Refused(f'The alt of picture {number} must be one line of at most '
+                          f'{MAX_ALT_CHARS} characters.')
+        try:
+            data = base64.b64decode(encoded, validate=True) if isinstance(encoded, str) else b''
+        except ValueError:
+            data = b''
+        if len(data) > MAX_IMAGE_BYTES:
+            raise Refused(f'Picture {number} is larger than {MAX_IMAGE_BYTES // 1024} KB.')
+        if not is_png(data):
+            raise Refused(f'Picture {number} is not a base64-encoded PNG of at most '
+                          f'{MAX_IMAGE_PIXELS} pixels a side.')
+        checked.append({'png': data, 'alt': alt.strip()})
+    return checked
+
+
+def is_png(data):
+    '''Whether the bytes are one whole PNG and nothing more: the signature,
+    then intact chunks from IHDR to IEND with image data between, and no bytes
+    after. The image data itself is not unpacked.'''
+    if not data.startswith(PNG_SIGNATURE):
+        return False
+    kinds, at = [], len(PNG_SIGNATURE)
+    while at < len(data) and b'IEND' not in kinds:
+        size = int.from_bytes(data[at:at + 4], 'big')
+        kind, body = data[at + 4:at + 8], data[at + 8:at + 8 + size]
+        checksum = data[at + 8 + size:at + 12 + size]
+        if len(checksum) != 4 or zlib.crc32(kind + body) != int.from_bytes(checksum, 'big'):
+            return False
+        if not kinds:
+            sides = (int.from_bytes(body[:4], 'big'), int.from_bytes(body[4:8], 'big'))
+            if kind != b'IHDR' or size != 13 or not all(
+                    0 < side <= MAX_IMAGE_PIXELS for side in sides):
+                return False
+        kinds.append(kind)
+        at += 12 + size
+    return at == len(data) and b'IDAT' in kinds and kinds[-1] == b'IEND'
 
 
 def build_message(user, grant_id, sender, message):
@@ -195,15 +260,36 @@ def build_message(user, grant_id, sender, message):
     repeat that does go out twice is the same message to a mail client.'''
     local = hashlib.sha256(f'{grant_id}\n{message["request_id"]}'.encode()).hexdigest()[:40]
     answers = [message['in_reply_to']] if message['in_reply_to'] else []
+    text, markup, pictures = with_pictures(message['text'], message['images'], local)
     msg = compose_message(
         message['subject'], format_mailbox(sender_display_name(user), sender),
         {'to': message['to'], 'cc': '', 'bcc': '',
          'message_id': [f'<agent.{local}@{sender.rpartition("@")[2]}>'],
          'in_reply_to': answers, 'references': answers},
-        message['text'], '')
+        text, markup, pictures)
     # RFC 3834: automatic mail, not to be answered automatically.
     msg['Auto-Submitted'] = 'auto-generated'
     return msg
+
+
+def with_pictures(text, images, local):
+    '''The plain body, the HTML body ('' without pictures) and the pictures as
+    compose_message embeds them. Every value put in the HTML is escaped. The
+    plain body names the pictures, for a reader that shows only that one.'''
+    if not images:
+        return text, '', []
+    lines = [html.escape(line) for line in text.splitlines()]
+    blocks = [f'<div style="white-space:pre-wrap">{"<br>".join(lines)}</div>']
+    pictures = []
+    for number, image in enumerate(images, 1):
+        content_id = f'picture{number}.{local}@inline'
+        blocks.append(f'<p><img src="cid:{content_id}" alt="{html.escape(image["alt"])}" '
+                      'style="max-width:100%;height:auto"></p>')
+        pictures.append({'filename': f'picture{number}.png', 'maintype': 'image',
+                         'subtype': 'png', 'data': image['png'], 'content_id': content_id})
+    named = '\n'.join(f'[Picture: {image["alt"]}]' for image in images)
+    return (f'{text.rstrip()}\n\n{named}\n',
+            '<html><body>' + '\n'.join(blocks) + '</body></html>', pictures)
 
 
 # --- Once only, and so many a day --------------------------------------------
@@ -223,6 +309,8 @@ def message_digest(sender, message):
     '''Tells a repeat from a different message under a used request_id.'''
     parts = [sender, message['to'], message['subject'], message['text'],
              message['in_reply_to']]
+    parts += [[image['alt'], hashlib.sha256(image['png']).hexdigest()]
+              for image in message['images']]
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 

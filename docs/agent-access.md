@@ -12,7 +12,7 @@ No level can remove a custom flag, set any other system flag (deleted, answered,
 
 An agent sees only its folders: `INBOX` unless the owner adds more on the Agents screen. A move needs both the source and the destination in that list, so an agent can never move mail somewhere it cannot see.
 
-Separately from its access level, an agent connected with a minted token can be given the owner's RSS feeds to read ([Feeds](#feeds)). It can also be allowed to send plain-text mail to addresses the owner lists ([Sending](#sending)). A token can have either or both and no access to the mailbox at all (`access` of `none`). Such a token can also be given [verified messages](#verified-messages): what named people really sent it, and nothing else.
+Separately from its access level, an agent connected with a minted token can be given the owner's RSS feeds to read ([Feeds](#feeds)). It can also be allowed to send plain-text mail, with pictures, to addresses the owner lists ([Sending](#sending)). A token can have either or both and no access to the mailbox at all (`access` of `none`). Such a token can also be given [verified messages](#verified-messages): what named people really sent it, and nothing else.
 
 This is Phase A of the [agent mail access plan](./1.x/agent-mail-access-plan.md), plus the OAuth sign-in from its Phase C and the flag, read-state, move and folder parts of Phase B. The plan holds the design rationale and what comes next.
 
@@ -50,7 +50,7 @@ The permission is independent of the mail access level. It is off unless asked f
 
 ### Sending
 
-A token minted with `send` is also offered `send_message`, which sends one plain-text email. The owner sets three rules on the token, and only the owner can change them (`update_agent`):
+A token minted with `send` is also offered `send_message`, which sends one plain-text email, optionally with pictures. The owner sets three rules on the token, and only the owner can change them (`update_agent`):
 
 | Rule | Meaning |
 |---|---|
@@ -58,9 +58,11 @@ A token minted with `send` is also offered `send_message`, which sends one plain
 | `to` | The only addresses the agent may write to, 1 to 10 of them. |
 | `daily_limit` | Messages per UTC day, 1 to 100 (default 20). |
 
-`send_message` takes `to` (one address from the list), `subject`, `text`, `request_id` and, to answer a message in its thread, that message's `message_id` as `in_reply_to`. There is no Cc, Bcc, HTML or attachment. The message is marked `Auto-Submitted: auto-generated`, so vacation replies and mail rules don't answer it, and a copy goes to the owner's Sent folder.
+`send_message` takes `to` (one address from the list), `subject`, `text`, `request_id` and, to answer a message in its thread, that message's `message_id` as `in_reply_to`. There is no Cc, Bcc or HTML, and no attachment except the pictures below. The message is marked `Auto-Submitted: auto-generated`, so vacation replies and mail rules don't answer it, and a copy goes to the owner's Sent folder.
 
-`request_id` is the agent's own name for the message. Repeating a call with the same one within two days does not send a second copy; using it again for different text is refused. If the connection to the mail server breaks part way, the result says the outcome is unknown. Repeating the call after a minute then sends, which in that one case can deliver the message twice.
+The optional `images` is a list of up to 4 pictures, each with `png` (a PNG file of at most 300 KB and 4096 pixels a side, as base64) and `alt` (one line of up to 200 characters saying what it shows). They appear below the text in the order given. `agent_send` checks from the bytes that each is a PNG and refuses the whole message if one is not. It then writes the HTML itself, from the escaped text with the pictures embedded in the message, so an agent can send neither its own HTML nor a link to a remote picture. The plain-text version names each picture by its `alt`. A message without `images` is plain text only.
+
+`request_id` is the agent's own name for the message. Repeating a call with the same one within two days does not send a second copy; using it again for a different message (text, pictures or recipient) is refused. If the connection to the mail server breaks part way, the result says the outcome is unknown. Repeating the call after a minute then sends, which in that one case can deliver the message twice.
 
 The sending itself is done by a separate Lambda, `agent_send`. The `mcp` Lambda reads text written by strangers, so it holds no means to send: it can only ask, and `agent_send` reads the rules from the token's row and checks each message against them. If the day's count or the record of the `request_id` cannot be written, nothing is sent.
 

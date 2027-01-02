@@ -7,6 +7,7 @@ No pytest harness in this repo; run under the stdlib:
     python3 lambda/api/_shared/tests/test_agent_send.py
 
 Nothing is sent: the SMTP connection, the tables, S3 and SQS are fakes.'''
+import base64
 import importlib.util
 import io
 import json
@@ -15,6 +16,7 @@ import smtplib
 import sys
 import types
 import unittest
+import zlib
 
 _TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 _API_DIR = os.path.dirname(os.path.dirname(_TESTS_DIR))
@@ -80,6 +82,24 @@ SENDER = 'alerts@agent.example.net'
 FRIEND = 'friend@example.org'
 OTHER = 'other@example.org'
 RULES = {'from': SENDER, 'to': [FRIEND, OTHER], 'daily_limit': 3}
+
+
+def chunk(kind, body=b''):
+    '''One PNG chunk.'''
+    return (len(body).to_bytes(4, 'big') + kind + body
+            + zlib.crc32(kind + body).to_bytes(4, 'big'))
+
+
+def png(width=2, height=1, extra=b''):
+    '''A grayscale PNG, with `extra` bytes of text in it.'''
+    header = width.to_bytes(4, 'big') + height.to_bytes(4, 'big') + bytes((8, 0, 0, 0, 0))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'tEXt', b'k\0' + extra)
+            + chunk(b'IDAT', zlib.compress(b'\0\x10\x20')) + chunk(b'IEND'))
+
+
+def picture(data=None, alt='A chart'):
+    '''One entry of `images`.'''
+    return {'png': base64.b64encode(png() if data is None else data).decode(), 'alt': alt}
 
 
 class FakeClientError(Exception):
@@ -233,6 +253,69 @@ class AgentSendTests(unittest.TestCase):
         self.assertEqual(msg.get_content_type(), 'text/plain')
         self.assertEqual(msg.get_content(), 'First line\nSecond line\n')
         self.assertEqual(len(self.queued), 2)
+
+    def test_pictures_are_embedded(self):
+        other = png(extra=b'other')
+        text = 'Up <b>2%</b> & "more"\n  indented <img src="https://example.com/x.png">'
+        result = self.send(text=text, images=[picture(alt='Up "2%" <i>'), picture(other)])
+        self.assertTrue(result['ok'], result)
+        msg = self.sent[0][0]
+        self.assertEqual(msg['Auto-Submitted'], 'auto-generated')
+        self.assertEqual(msg.get_content_type(), 'multipart/alternative')
+        plain, related = msg.iter_parts()
+        self.assertEqual(plain.get_content(),
+                         f'{text}\n\n[Picture: Up "2%" <i>]\n[Picture: A chart]\n')
+        self.assertEqual(related.get_content_type(), 'multipart/related')
+        page, first, second = related.iter_parts()
+        markup = page.get_content()
+        self.assertIn('Up &lt;b&gt;2%&lt;/b&gt; &amp; &quot;more&quot;<br>  indented &lt;img',
+                      markup)
+        self.assertIn('alt="Up &quot;2%&quot; &lt;i&gt;"', markup)
+        self.assertEqual(markup.count('<img'), 2)
+        for part, data in ((first, png()), (second, other)):
+            self.assertEqual(part.get_content_type(), 'image/png')
+            self.assertEqual(part.get_content_disposition(), 'inline')
+            self.assertEqual(part.get_content(), data)
+            self.assertIn(f'src="cid:{part["Content-ID"].strip("<>")}"', markup)
+
+    def test_no_pictures_is_plain_text(self):
+        for number, images in enumerate((None, [])):
+            self.assertTrue(self.send(images=images, request_id=f'r{number}')['ok'])
+            self.assertEqual(self.sent[-1][0].get_content_type(), 'text/plain')
+
+    def test_pictures_are_checked(self):
+        whole = png()
+        for bad in ('x', {}, [picture()] * 5):
+            self.refused('images must be', images=bad)
+        for bad in ('x', {'png': picture()['png']}, {'alt': 'x'},
+                    dict(picture(), url='https://example.com/x.png')):
+            self.refused('must have png and alt', images=[bad])
+        for alt in (None, '', ' ', 'a\nb', 'x' * 201):
+            self.refused('The alt of picture 2', images=[picture(), picture(alt=alt)])
+        self.refused('larger than 300 KB', images=[picture(png(extra=b'x' * 300 * 1024))])
+        header_only = whole[:whole.index(b'tEXt') - 4]
+        for data in (b'', b'GIF89a', b'<svg/>', whole[:8], whole[:-1], whole + b'x',
+                     whole + whole, whole.replace(b'IDAT', b'IDAX'), header_only,
+                     header_only + chunk(b'IEND'), whole[:8] + whole[33:],
+                     png(width=4097), png(height=0)):
+            self.refused('not a base64-encoded PNG', images=[picture(data)])
+        encoded = picture()['png']
+        for value in (None, 5, 'data:image/png;base64,' + encoded, encoded + '\n', 'é'):
+            self.refused('not a base64-encoded PNG', images=[{'png': value, 'alt': 'x'}])
+        self.assertEqual(self.state.rows, {})
+
+    def test_the_largest_pictures_fit_one_invocation(self):
+        room = agent_send.MAX_IMAGE_BYTES - len(png())
+        images = [picture(png(extra=b'x' * room))] * agent_send.MAX_IMAGES
+        self.assertTrue(self.send(images=images)['ok'])
+        self.assertLess(len(json.dumps(images)), 2_000_000)
+
+    def test_a_request_id_names_the_pictures_too(self):
+        self.send(images=[picture()])
+        self.assertIs(self.send(images=[picture()])['duplicate'], True)
+        self.refused('already used')
+        self.refused('already used', images=[picture(alt='Another')])
+        self.refused('already used', images=[picture(png(extra=b'y'))])
 
     def test_only_listed_recipients(self):
         self.refused('can only write to', to='stranger@example.com')
@@ -507,6 +590,21 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(name, 'agent_send')
         self.assertEqual(request, dict(self.ARGUMENTS, user='alice', grant_id=GRANT_ID,
                                        in_reply_to=None))
+
+    def test_pictures_are_passed_on(self):
+        images = [picture()]
+        self.call(dict(self.ARGUMENTS, images=images))
+        self.assertEqual(self.invoked[0][1]['images'], images)
+        self.assertNotIn(images[0]['png'], '\n'.join(self.lines))
+
+    def test_the_schema_states_the_limits_agent_send_enforces(self):
+        tool = self.rpc('tools/list')['result']['tools'][0]
+        images = tool['inputSchema']['properties']['images']
+        self.assertEqual(images['maxItems'], agent_send.MAX_IMAGES)
+        fields = images['items']['properties']
+        self.assertEqual(fields['alt']['maxLength'], agent_send.MAX_ALT_CHARS)
+        self.assertIn(f'{agent_send.MAX_IMAGE_BYTES // 1024} KB', fields['png']['description'])
+        self.assertIn(f'{agent_send.MAX_IMAGE_PIXELS} pixels', fields['png']['description'])
 
     def test_refusals_and_failures_are_tool_errors(self):
         self.answer = {'ok': False, 'error': 'No more today.'}
